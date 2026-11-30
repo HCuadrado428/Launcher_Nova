@@ -1090,7 +1090,13 @@ test('NOVA 3: modpack de Fabric solo para admins', async () => {
   // Un mod de Forge no se deja subir a un modpack de Fabric, ni al revés.
   const wrong = await upload('create-forge.jar', await forgeJar('create'));
   assert.equal(wrong.data.results[0].ok, false);
+  assert.equal(wrong.data.results[0].code, 'wrong-loader');
   assert.match(wrong.data.results[0].error, /mod de Forge y este modpack es de Fabric/);
+  // Si el dueño confirma (p. ej. lo usa con un mod puente), se sube igual.
+  const forced = uploadForm([['create-forge.jar', await forgeJar('create')]]);
+  forced.append('force', '1');
+  const ok = await api('/api/panel/modpacks/nova3/mods', { method: 'POST', token: owner, form: forced });
+  assert.equal(ok.data.results[0].ok, true);
   const wrongBack = await api('/api/panel/modpacks/normal/mods', {
     method: 'POST',
     token: owner,

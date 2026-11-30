@@ -513,6 +513,7 @@ function createApp(options) {
     },
     async (req, res) => {
       const results = [];
+      const force = req.body && req.body.force === '1';
       const count = (req.files || []).length;
       if (count > 0) store.snapshot(req.params.id, count === 1 ? 'Antes de subir 1 mod' : `Antes de subir ${count} mods`);
       for (const file of req.files || []) {
@@ -522,16 +523,27 @@ function createApp(options) {
           if (file.size === 0 || !looksLikeJar(file.path)) throw new Error('El archivo no es un .jar válido.');
           const sha1 = await sha1OfFile(file.path);
           const { modId, loaders } = await readModInfo(file.path);
-          // Un mod que es solo del otro loader no arrancaría: se avisa al subirlo.
+          // Un mod que parece solo del otro loader se avisa al subirlo, por si
+          // es un error. Con «force» se sube igual: hay mods de Forge que se
+          // usan en Fabric (y al revés) con mods puente como Kilt o Connector.
           const pack = panelModpack(req);
-          if (loaders.length > 0 && !loaders.includes(pack.loader)) {
-            throw new Error(`Es un mod de ${loaders[0] === 'fabric' ? 'Fabric' : 'Forge'} y este modpack es de ${loaderName(pack)}.`);
+          if (!force && loaders.length > 0 && !loaders.includes(pack.loader)) {
+            const error = new Error(
+              `Parece un mod de ${loaders[0] === 'fabric' ? 'Fabric' : 'Forge'} y este modpack es de ${loaderName(pack)}.`,
+            );
+            error.code = 'wrong-loader';
+            throw error;
           }
           const { replaced } = store.addMod(req.params.id, { tmpPath: file.path, filename, sha1, size: file.size, modId });
           results.push({ filename, ok: true, replaced: replaced.length > 0, replacedFiles: replaced });
         } catch (err) {
           fs.rmSync(file.path, { force: true });
-          results.push({ filename: filename || String(file.originalname).slice(0, 180), ok: false, error: err.message });
+          results.push({
+            filename: filename || String(file.originalname).slice(0, 180),
+            ok: false,
+            error: err.message,
+            ...(err.code === 'wrong-loader' ? { code: 'wrong-loader' } : {}),
+          });
         }
       }
       if (results.length === 0) throw new HttpError(400, 'No has enviado ningún archivo.');

@@ -314,9 +314,11 @@ document.getElementById('logoutBtn').addEventListener('click', () => {
 
 // Sube los archivos de uno en uno: así hay progreso por archivo y un mod
 // grande no arrastra a los demás si falla.
-function uploadOne(packId, file, onProgress) {
+// force: subirlo aunque parezca de otro loader (lo ha confirmado el dueño).
+function uploadOne(packId, file, onProgress, force = false) {
   return new Promise((resolve, reject) => {
     const form = new FormData();
+    if (force) form.append('force', '1');
     form.append('mods', file, file.name);
     const xhr = new XMLHttpRequest();
     xhr.open('POST', `/api/panel/modpacks/${packId}/mods`);
@@ -338,7 +340,8 @@ function uploadOne(packId, file, onProgress) {
   });
 }
 
-async function uploadFiles(packId, section, fileList) {
+async function uploadFiles(packId, section, fileList, { force = false } = {}) {
+  section.querySelector('.loader-warning').hidden = true;
   const files = [...fileList];
   const jars = files.filter((f) => /\.jar$/i.test(f.name));
   if (jars.length < files.length) toast(`Se ignoran ${files.length - jars.length} archivo(s) que no son .jar.`, 'error');
@@ -356,18 +359,26 @@ async function uploadFiles(packId, section, fileList) {
   let added = 0;
   let replaced = 0;
   const failed = [];
+  // Mods que parecen del otro loader: se le pregunta al dueño si los sube igual.
+  const otherLoader = [];
 
   for (const [index, file] of jars.entries()) {
     text.textContent = `Subiendo ${index + 1} de ${jars.length}: ${file.name}`;
     try {
-      const data = await uploadOne(packId, file, (fraction) => {
-        bar.style.width = `${((doneBytes + file.size * fraction) / totalBytes) * 100}%`;
-      });
+      const data = await uploadOne(
+        packId,
+        file,
+        (fraction) => {
+          bar.style.width = `${((doneBytes + file.size * fraction) / totalBytes) * 100}%`;
+        },
+        force,
+      );
       const result = data.results[0];
       if (result.ok) {
         if (result.replaced) replaced++;
         else added++;
-      } else failed.push(`${file.name}: ${result.error}`);
+      } else if (result.code === 'wrong-loader') otherLoader.push({ file, error: result.error });
+      else failed.push(`${file.name}: ${result.error}`);
       state = data;
     } catch (err) {
       failed.push(`${file.name}: ${err.message}`);
@@ -388,6 +399,33 @@ async function uploadFiles(packId, section, fileList) {
     toast(`Modpack actualizado: ${parts.join(', ')}. El launcher lo descargará la próxima vez que alguien pulse Jugar.`);
   }
   for (const message of failed) toast(message, 'error');
+  if (otherLoader.length > 0) askOtherLoader(packId, section, otherLoader);
+}
+
+// Aviso dentro de la sección con los mods que parecen de otro loader y dos
+// botones: subirlos igualmente o dejarlos fuera.
+function askOtherLoader(packId, section, items) {
+  const box = section.querySelector('.loader-warning');
+  const loader = state.modpacks.find((m) => m.id === packId).loader === 'fabric' ? 'Fabric' : 'Forge';
+  box.querySelector('.loader-warning-text').textContent =
+    items.length === 1
+      ? `${items[0].file.name} parece de otro loader y este modpack es de ${loader}. Si lo usas con un mod puente (Kilt, Connector...) o sabes que funciona, súbelo igualmente.`
+      : `${items.length} mods parecen de otro loader y este modpack es de ${loader}. Si los usas con un mod puente (Kilt, Connector...) o sabes que funcionan, súbelos igualmente.`;
+  box.querySelector('.loader-warning-list').replaceChildren(
+    ...items.map(({ file }) => {
+      const li = document.createElement('li');
+      li.textContent = file.name;
+      return li;
+    }),
+  );
+  const upload = box.querySelector('.loader-warning-yes');
+  upload.textContent = items.length === 1 ? 'Subirlo igualmente' : `Subir los ${items.length} igualmente`;
+  upload.onclick = () => uploadFiles(packId, section, items.map(({ file }) => file), { force: true });
+  box.querySelector('.loader-warning-no').onclick = () => {
+    box.hidden = true;
+  };
+  box.hidden = false;
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function buildPack(section) {

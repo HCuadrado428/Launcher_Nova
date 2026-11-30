@@ -1023,3 +1023,29 @@ body.is-busy .panel button {
 .pack-wide {
   grid-column: 1 / -1;
 }
+
+/* ---------- Mods que parecen de otro loader ---------- */
+
+.loader-warning {
+  margin-top: 0.75rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #e2b93b;
+  border-radius: 10px;
+  background: rgba(226, 185, 59, 0.08);
+}
+.loader-warning p {
+  margin: 0 0 0.5rem;
+}
+.loader-warning-list {
+  margin: 0 0 0.75rem;
+  padding-left: 1.2rem;
+  max-height: 10rem;
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--text-dim, #9a9484);
+}
+.loader-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
