@@ -48,4 +48,12 @@ function forgeJar(modId, extra = '') {
   });
 }
 
-module.exports = { makeZip, forgeJar };
+// Un .jar mínimo de Fabric con su id en fabric.mod.json.
+function fabricJar(modId, extra = '') {
+  return makeZip({
+    'fabric.mod.json': JSON.stringify({ schemaVersion: 1, id: modId, version: '1.0.0' }),
+    'mod.txt': `contenido ${modId} ${extra}`,
+  });
+}
+
+module.exports = { makeZip, forgeJar, fabricJar };

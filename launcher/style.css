@@ -454,6 +454,10 @@ input::placeholder {
 .stage[data-pack='admin'] {
   --accent: var(--end-purple);
 }
+/* NOVA 3 (pruebas, Fabric): azul, para no confundirlo con los de NOVA 2. */
+.stage[data-pack='nova3'] {
+  --accent: #38bdf8;
+}
 
 .update-banner {
   display: flex;
@@ -489,6 +493,9 @@ input::placeholder {
 }
 .tab[data-pack='admin'] {
   --tab: var(--end-purple);
+}
+.tab[data-pack='nova3'] {
+  --tab: #38bdf8;
 }
 .tab strong {
   display: block;

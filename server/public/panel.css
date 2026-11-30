@@ -1014,3 +1014,12 @@ body.is-busy .panel button {
     box-shadow: none;
   }
 }
+
+/* ---------- NOVA 3 (pruebas, Fabric) ---------- */
+
+.pack[data-pack='nova3'] {
+  --accent: #38bdf8;
+}
+.pack-wide {
+  grid-column: 1 / -1;
+}

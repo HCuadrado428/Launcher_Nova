@@ -136,7 +136,7 @@ test('el modpack admin solo se puede sincronizar con una cuenta admin', async ()
   const list = await api.listModpacks(base, admin.token);
   assert.deepEqual(
     list.modpacks.map((m) => m.id),
-    ['normal', 'admin'],
+    ['normal', 'admin', 'nova3'],
   );
   const dir = path.join(tmp, 'inst-admin');
   await sync(admin.token, 'admin', dir);

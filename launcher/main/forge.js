@@ -48,6 +48,33 @@ function runTask(task, label, onProgress) {
   });
 }
 
+// Minecraft sin mods (el .jar y su lista de librerías): lo necesitan Forge y Fabric.
+async function installVanilla(root, mcVersion, onProgress) {
+  onProgress({ label: t('prog.minecraft'), percent: 0 });
+  const versionList = await getVersionList();
+  const versionMeta = versionList.versions.find((v) => v.id === mcVersion);
+  if (!versionMeta) throw new Error(t('err.mcMissing', { mc: mcVersion }));
+  await runTask(installVersionTask(versionMeta, root, CONCURRENCY), t('prog.minecraft'), onProgress);
+}
+
+// Librerías y assets de una versión ya instalada (con las de su loader).
+// Miles de archivos pequeños en paralelo: un corte puntual de red es normal.
+// Lo ya descargado se salta, así que reintentar es barato.
+async function installLibraries(root, versionId, onProgress) {
+  const resolved = await Version.parse(root, versionId);
+  let lastError = null;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      await runTask(installDependenciesTask(resolved, CONCURRENCY), t('prog.libs'), onProgress);
+      return;
+    } catch (err) {
+      lastError = err;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+  throw lastError;
+}
+
 // Devuelve el id de versión instalado (p.ej. "1.20.1-forge-47.4.10"), que es
 // lo que se le pasa a @xmcl/core para lanzar el juego.
 async function ensureForge({ root, mcVersion, forgeVersion, javaPath, onProgress }) {
@@ -60,11 +87,7 @@ async function ensureForge({ root, mcVersion, forgeVersion, javaPath, onProgress
   fs.mkdirSync(root, { recursive: true });
 
   // El instalador de Forge necesita el .jar vanilla ya en disco.
-  onProgress({ label: t('prog.minecraft'), percent: 0 });
-  const versionList = await getVersionList();
-  const versionMeta = versionList.versions.find((v) => v.id === mcVersion);
-  if (!versionMeta) throw new Error(t('err.mcMissing', { mc: mcVersion }));
-  await runTask(installVersionTask(versionMeta, root, CONCURRENCY), t('prog.minecraft'), onProgress);
+  await installVanilla(root, mcVersion, onProgress);
 
   onProgress({ label: t('prog.forge'), percent: 0 });
   let versionId;
@@ -80,24 +103,10 @@ async function ensureForge({ root, mcVersion, forgeVersion, javaPath, onProgress
     });
   }
 
-  // Miles de archivos pequeños en paralelo: un corte puntual de red es
-  // normal. Lo ya descargado se salta, así que reintentar es barato.
-  const resolved = await Version.parse(root, versionId);
-  let lastError = null;
-  for (let attempt = 1; attempt <= 5; attempt++) {
-    try {
-      await runTask(installDependenciesTask(resolved, CONCURRENCY), t('prog.libs'), onProgress);
-      lastError = null;
-      break;
-    } catch (err) {
-      lastError = err;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
-  }
-  if (lastError) throw lastError;
+  await installLibraries(root, versionId, onProgress);
 
   fs.writeFileSync(path.join(root, MARKER_FILE), JSON.stringify({ ...marker, [key]: versionId }, null, 2));
   return versionId;
 }
 
-module.exports = { ensureForge };
+module.exports = { ensureForge, installVanilla, installLibraries };

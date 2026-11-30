@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createApp } = require('../src/app');
-const { forgeJar, makeZip } = require('../testlib/zip');
+const { forgeJar, fabricJar, makeZip } = require('../testlib/zip');
 
 // Tests de la API contra un servidor real en un puerto libre, con Google,
 // Mojang y Microsoft sustituidos por versiones falsas.
@@ -214,7 +214,7 @@ test('el modpack admin solo lo ven las cuentas Microsoft de la lista', async () 
   const list = await api('/api/modpacks', { token: admin });
   assert.deepEqual(
     list.data.modpacks.map((m) => m.id),
-    ['normal', 'admin'],
+    ['normal', 'admin', 'nova3'],
   );
   assert.equal(list.data.player.admin, true);
   assert.equal((await api(`/api/modpacks/admin/files/${sha1(tool)}`, { token: admin })).status, 200);
@@ -888,7 +888,7 @@ test('espacio: se ve lo que ocupa el historial y se puede vaciar', async () => {
   const after = (await api('/api/panel/history', { method: 'DELETE', token: owner })).data;
   assert.equal(after.storage.historyOnly, 0);
   assert.equal(after.storage.inUse, before.storage.inUse);
-  assert.deepEqual(after.history, { normal: [], admin: [] });
+  assert.deepEqual(after.history, { normal: [], admin: [], nova3: [] });
   assert.ok(!fs.existsSync(path.join(dataDir, 'files', `${sha1(old)}.jar`)), 'el .jar que solo estaba en el historial se borra');
 });
 
@@ -1022,7 +1022,7 @@ test('copia de seguridad sin historial: más pequeña y se puede restaurar', asy
   form.append('backup', new Blob([small]), 'copia.zip');
   const restored = await api('/api/panel/restore', { method: 'POST', token: owner, form });
   assert.equal(restored.status, 200);
-  assert.deepEqual(restored.data.history, { normal: [], admin: [] });
+  assert.deepEqual(restored.data.history, { normal: [], admin: [], nova3: [] });
   assert.ok(restored.data.modpacks[0].mods.some((m) => m.filename === 'copia.jar'));
 });
 
@@ -1060,4 +1060,58 @@ test('panel en tiempo real: avisa cuando un jugador abre el launcher', async () 
   assert.equal(received.match(/event: change/g).length, 1);
   controller.abort();
   await new Promise((resolve) => setTimeout(resolve, 100));
+});
+
+test('NOVA 3: modpack de Fabric solo para admins', async () => {
+  const { owner, admin, player } = await login();
+  await api('/api/panel/admins', { method: 'POST', token: owner, body: { nick: 'AdminNova' } });
+
+  // Un jugador normal no lo ve ni puede bajarlo; un admin, sí.
+  const forPlayer = (await api('/api/modpacks', { token: player })).data.modpacks.map((m) => m.id);
+  assert.deepEqual(forPlayer, ['normal']);
+  const forAdmin = (await api('/api/modpacks', { token: admin })).data.modpacks;
+  const nova3 = forAdmin.find((m) => m.id === 'nova3');
+  assert.equal(nova3.name, 'NOVA 3 · PRUEBAS');
+  assert.equal(nova3.loader, 'fabric');
+  assert.equal(nova3.loaderVersion, '');
+  assert.equal(nova3.mcVersion, '1.20.1');
+  assert.equal((await api('/api/modpacks/nova3/manifest', { token: player })).status, 403);
+  assert.equal((await api('/api/modpacks/nova3/manifest', { token: admin })).status, 200);
+
+  // Los mods de Fabric se reconocen por su id: una versión nueva sustituye a la vieja.
+  const upload = async (name, jar) =>
+    api('/api/panel/modpacks/nova3/mods', { method: 'POST', token: owner, form: uploadForm([[name, jar]]) });
+  await upload('sodium-fabric-0.5.11.jar', await fabricJar('sodium'));
+  await upload('sodium-fabric-0.5.13.jar', await fabricJar('sodium', 'nueva'));
+  const manifest = (await api('/api/modpacks/nova3/manifest', { token: admin })).data;
+  assert.deepEqual(manifest.mods.map((m) => [m.filename, m.modId]), [['sodium-fabric-0.5.13.jar', 'sodium']]);
+  assert.equal((await api('/api/panel/modpacks/nova3/mods', { method: 'DELETE', token: owner })).status, 200);
+
+  // Un mod de Forge no se deja subir a un modpack de Fabric, ni al revés.
+  const wrong = await upload('create-forge.jar', await forgeJar('create'));
+  assert.equal(wrong.data.results[0].ok, false);
+  assert.match(wrong.data.results[0].error, /mod de Forge y este modpack es de Fabric/);
+  const wrongBack = await api('/api/panel/modpacks/normal/mods', {
+    method: 'POST',
+    token: owner,
+    form: uploadForm([['sodium-fabric.jar', await fabricJar('sodium')]]),
+  });
+  assert.match(wrongBack.data.results[0].error, /mod de Fabric y este modpack es de Forge/);
+  // Un .jar con los dos (multiloader) o sin ninguno (librería) sí entra.
+  const both = await makeZip({ 'META-INF/mods.toml': '[[mods]]\nmodId="ambos"', 'fabric.mod.json': '{"id":"ambos"}' });
+  assert.equal((await upload('ambos.jar', both)).data.results[0].ok, true);
+  assert.equal((await upload('libreria.jar', await makeZip({ 'a/b.class': 'x' }))).data.results[0].ok, true);
+
+  // No se copian mods entre Forge y Fabric.
+  const copy = await api('/api/panel/modpacks/nova3/copy-from/normal', { method: 'POST', token: owner });
+  assert.equal(copy.status, 400);
+  assert.match(copy.data.error, /Forge y de Fabric/);
+
+  // La versión del loader se puede fijar o dejar vacía (la última estable).
+  const fixed = await api('/api/panel/modpacks/nova3', { method: 'PATCH', token: owner, body: { loaderVersion: '0.19.5' } });
+  assert.equal(fixed.data.modpacks.find((m) => m.id === 'nova3').loaderVersion, '0.19.5');
+  const bad = await api('/api/panel/modpacks/nova3', { method: 'PATCH', token: owner, body: { loaderVersion: 'x y' } });
+  assert.match(bad.data.error, /Fabric/);
+  await api('/api/panel/modpacks/nova3', { method: 'PATCH', token: owner, body: { loaderVersion: '' } });
+  await api('/api/panel/modpacks/nova3/mods', { method: 'DELETE', token: owner });
 });

@@ -22,7 +22,8 @@ const { GAME_ROOT, RUNTIME_DIR, instanceDir } = require('./main/paths');
 const { DEFAULT_BACKEND_URL, SERVER_ADDRESS, WEB_URL } = require('./main/constants');
 const api = require('./main/api');
 const { syncMods, loadMeta, saveMeta, safeModFilename, modKey, META_FILE } = require('./main/sync');
-const { ensureForge } = require('./main/forge');
+const { ensureForge, installVanilla, installLibraries } = require('./main/forge');
+const { ensureFabric } = require('./main/fabric');
 const { ensureJava } = require('./main/java');
 const { launchGame } = require('./main/launch');
 const { analyzeCrash } = require('./main/crash');
@@ -541,7 +542,7 @@ ipcMain.handle('search-mods', async (event, { modpackId, query, source }) => {
   const text = String(query || '').trim().slice(0, 80);
   let results;
   if (source === 'curseforge') {
-    const data = await withSession((token) => api.searchCurseforge(backendUrl(), token, text, manifest.mcVersion));
+    const data = await withSession((token) => api.searchCurseforge(backendUrl(), token, text, manifest.mcVersion, manifest.loader));
     results = curseforge.searchResults(data.hits);
   } else {
     results = await modrinth.searchMods({ query: text, mcVersion: manifest.mcVersion, loader: manifest.loader });
@@ -563,7 +564,7 @@ ipcMain.handle('install-mod', async (event, { modpackId, projectId, title }) => 
     const modId = projectId.slice(curseforge.PREFIX.length);
     let file;
     try {
-      file = await withSession((token) => api.curseforgeFile(backendUrl(), token, modId, manifest.mcVersion));
+      file = await withSession((token) => api.curseforgeFile(backendUrl(), token, modId, manifest.mcVersion, manifest.loader));
     } catch (err) {
       if (err.data && err.data.code === 'no-distribution') throw new Error(t('err.cfBlocked'));
       if (err.status === 404) throw new Error(t('err.modNoVersion', { title: String(title || ''), mc: manifest.mcVersion }));
@@ -717,7 +718,7 @@ async function play(modpackId) {
   // De paso se cuenta al servidor qué opcionales están desactivados (estadísticas del panel).
   const manifest = await withSession((token) => api.getManifest(backendUrl(), token, modpackId, disabledMods(modpackId)));
   if (manifest.maintenance) throw new Error(t('maint.blocked', { message: String(manifest.maintenance).slice(0, 200) }));
-  if (manifest.loader !== 'forge') throw new Error(t('err.onlyForge'));
+  if (!['forge', 'fabric'].includes(manifest.loader)) throw new Error(t('err.loader', { loader: String(manifest.loader) }));
 
   progress(2, t('prog.javaReady'));
   const java = await ensureJava({
@@ -734,13 +735,24 @@ async function play(modpackId) {
   }
 
   progress(3, t('prog.gameReady'));
-  const versionId = await ensureForge({
-    root: GAME_ROOT,
-    mcVersion: manifest.mcVersion,
-    forgeVersion: manifest.loaderVersion,
-    javaPath: java.javaPath,
-    onProgress: (p) => progress(3, p.label, p.percent),
-  });
+  const onProgress = (p) => progress(3, p.label, p.percent);
+  const versionId =
+    manifest.loader === 'fabric'
+      ? await ensureFabric({
+          root: GAME_ROOT,
+          mcVersion: manifest.mcVersion,
+          loaderVersion: manifest.loaderVersion,
+          onProgress,
+          installVanilla,
+          installLibraries,
+        })
+      : await ensureForge({
+          root: GAME_ROOT,
+          mcVersion: manifest.mcVersion,
+          forgeVersion: manifest.loaderVersion,
+          javaPath: java.javaPath,
+          onProgress,
+        });
 
   progress(4, t('prog.syncMods'));
   const result = await syncMods({
@@ -801,9 +813,10 @@ async function play(modpackId) {
       javaPath: java.javaPath,
       memoryGb,
       serverAddress: SERVER_ADDRESS,
-      // El modpack admin abre siempre en el menú normal de Minecraft: ahí está
-      // el mod para cambiar de cuenta. El normal abre en el menú de NOVA 2.
-      joinOnStart: cfg.joinServer && modpackId !== 'admin',
+      // Solo el modpack normal entra solo al servidor. El de admins abre en el
+      // menú normal de Minecraft (ahí está el mod para cambiar de cuenta), y
+      // el de pruebas de NOVA 3 no tiene servidor todavía.
+      joinOnStart: cfg.joinServer && modpackId === 'normal',
       freeMenu: modpackId === 'admin',
     },
     {
@@ -912,7 +925,7 @@ async function playSecond(nick) {
       serverAddress: SERVER_ADDRESS,
       // Igual que la primera ventana: el de admins abre en el menú de Minecraft;
       // el normal, en el menú de NOVA 2 (y entra solo si así está en Ajustes).
-      joinOnStart: cfg.joinServer && pack !== 'admin',
+      joinOnStart: cfg.joinServer && pack === 'normal',
       freeMenu: pack === 'admin',
     },
     {

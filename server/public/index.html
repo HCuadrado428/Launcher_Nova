@@ -41,6 +41,7 @@
       <div class="grid">
         <section class="pack" data-pack="normal" aria-labelledby="pack-normal-title"></section>
         <section class="pack" data-pack="admin" aria-labelledby="pack-admin-title"></section>
+        <section class="pack pack-wide" data-pack="nova3" aria-labelledby="pack-nova3-title"></section>
 
         <section class="admins news" aria-labelledby="news-title">
           <h2 id="news-title">NOVEDADES Y EVENTO</h2>
@@ -243,13 +244,13 @@
       </details>
 
       <details class="versions">
-        <summary>Versión de Minecraft y Forge</summary>
+        <summary class="loader-summary">Versión de Minecraft y Forge</summary>
         <form class="version-form">
           <label>Minecraft <input name="mcVersion" required maxlength="40" /></label>
-          <label>Forge <input name="loaderVersion" maxlength="40" placeholder="recomendada" /></label>
+          <label><span class="loader-name">Forge</span> <input name="loaderVersion" maxlength="40" /></label>
           <button class="btn btn-ghost" type="submit">Guardar</button>
         </form>
-        <p class="hint">Tiene que coincidir con la del servidor. Si dejas Forge vacío, el launcher instala la recomendada.</p>
+        <p class="hint loader-hint"></p>
       </details>
     </template>
 

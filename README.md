@@ -18,7 +18,7 @@ server/     Backend + panel web. Se despliega en Railway.
 
 ## Cómo funciona
 
-- Hay **dos modpacks**: `NOVA 2` (para todos) y `NOVA 2 · ADMIN` (solo cuentas admin).
+- Hay **tres modpacks**: `NOVA 2` (para todos), `NOVA 2 · ADMIN` (solo cuentas admin) y `NOVA 3 · PRUEBAS` (solo cuentas admin, en Fabric, para ir preparando la próxima temporada).
 - El **panel web** es la página principal del backend (`https://tu-backend.up.railway.app/`). Solo deja entrar con Google al correo de `OWNER_EMAIL` (`noovaasmp@gmail.com`). Desde ahí:
   - arrastras los `.jar` a cada modpack, o los quitas. Subir otra versión de un mod sustituye a la anterior aunque el archivo se llame distinto;
   - marcas como **Opcional** los mods de cliente (minimapa, shaders...) y les pones un nombre y una frase: cada jugador decide en el launcher si los usa;
@@ -70,7 +70,7 @@ También se puede compilar a mano en Windows con `npm run dist` (el instalador q
 
 ## Detalles
 
-- **Versión del juego:** Minecraft 1.20.1 con Forge 47.4.10. Se cambia en el panel, en «Versión de Minecraft y Forge» de cada modpack; tiene que coincidir con la del servidor.
+- **Versión del juego:** NOVA 2 usa Minecraft 1.20.1 con Forge 47.4.10; NOVA 3 · PRUEBAS, Minecraft 1.20.1 con la última versión estable de Fabric. Se cambia en el panel, en «Versión de Minecraft y Forge/Fabric» de cada modpack; tiene que coincidir con la del servidor. El panel no deja subir un mod de Forge a un modpack de Fabric ni al revés.
 - **Java:** el launcher descarga el Java 17 oficial de Mojang la primera vez. En Ajustes se puede elegir otro.
 - **Memoria:** por defecto la elige el launcher según el equipo (8 GB con 16 o más, 6 con 12, 5 con 8). En Ajustes se puede fijar a mano.
 - **Ayuda para el jugador:** «¿Problemas?» guarda los registros y abre el Discord (la invitación se pone en el panel). El tamaño del texto se cambia en Ajustes.

@@ -488,7 +488,7 @@ function renderModpacks() {
 
   const chips = [
     `Minecraft ${modpack.mcVersion}`,
-    `Forge${modpack.loaderVersion ? ` ${modpack.loaderVersion}` : ''}`,
+    `${modpack.loader === 'fabric' ? 'Fabric' : 'Forge'}${modpack.loaderVersion ? ` ${modpack.loaderVersion}` : ''}`,
     t('pack.mods', { n: modpack.modCount }),
   ];
   if (modpack.totalSize > 0) chips.push(formatSize(modpack.totalSize));

@@ -1,12 +1,22 @@
 const yauzl = require('yauzl');
 
 // (Misma lógica que server/src/jarinfo.js.)
-// Lee el identificador del mod (modId) de un .jar de Forge, que está en
-// META-INF/mods.toml. Sirve para reconocer que dos archivos con nombres
-// distintos (p.ej. dos versiones) son el mismo mod. Devuelve null si el .jar
-// no es un mod de Forge o no se puede leer: nunca lanza.
+// Lee el identificador del mod (modId) de un .jar: de Forge (en
+// META-INF/mods.toml) o de Fabric (en fabric.mod.json). Sirve para reconocer
+// que dos archivos con nombres distintos (p.ej. dos versiones) son el mismo
+// mod. Devuelve null si el .jar no es un mod o no se puede leer: nunca lanza.
 
 const MAX_TOML_BYTES = 256 * 1024;
+
+// fabric.mod.json lleva el identificador en «id».
+function parseFabricId(text) {
+  try {
+    const id = JSON.parse(text.replace(/^\uFEFF/, '')).id;
+    return typeof id === 'string' && /^[a-z0-9_.-]{1,64}$/i.test(id) ? id.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
 
 function parseModId(toml) {
   const section = toml.indexOf('[[mods]]');
@@ -29,14 +39,16 @@ function readModId(jarPath) {
       zip.on('error', () => finish(null));
       zip.on('end', () => finish(null));
       zip.on('entry', (entry) => {
-        if (entry.fileName !== 'META-INF/mods.toml') return zip.readEntry();
+        // Forge (META-INF/mods.toml) o Fabric (fabric.mod.json).
+        const parse = { 'META-INF/mods.toml': parseModId, 'fabric.mod.json': parseFabricId }[entry.fileName];
+        if (!parse) return zip.readEntry();
         if (entry.uncompressedSize > MAX_TOML_BYTES) return finish(null);
         zip.openReadStream(entry, (streamErr, stream) => {
           if (streamErr) return finish(null);
           const chunks = [];
           stream.on('data', (chunk) => chunks.push(chunk));
           stream.on('error', () => finish(null));
-          stream.on('end', () => finish(parseModId(Buffer.concat(chunks).toString('utf8'))));
+          stream.on('end', () => finish(parse(Buffer.concat(chunks).toString('utf8'))));
         });
       });
       zip.readEntry();
@@ -44,4 +56,4 @@ function readModId(jarPath) {
   });
 }
 
-module.exports = { readModId, parseModId };
+module.exports = { readModId, parseModId, parseFabricId };

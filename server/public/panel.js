@@ -3,7 +3,7 @@
 // ======================================================
 
 const TOKEN_KEY = 'nova-panel-token';
-const PACK_TAGS = { normal: 'PARA TODOS', admin: 'SOLO ADMINS' };
+const PACK_TAGS = { normal: 'PARA TODOS', admin: 'SOLO ADMINS', nova3: 'SOLO ADMINS · FABRIC · EN PREPARACIÓN' };
 
 const gate = document.getElementById('gate');
 const gateStatus = document.getElementById('gateStatus');
@@ -575,6 +575,19 @@ function renderPack(section) {
 
   renderExtras(section, modpack);
   renderHistory(section, modpack);
+
+  // Textos según el loader del modpack (Forge o Fabric).
+  const fabric = modpack.loader === 'fabric';
+  const loader = fabric ? 'Fabric' : 'Forge';
+  section.querySelector('.loader-summary').textContent = `Versión de Minecraft y ${loader}`;
+  section.querySelector('.loader-name').textContent = loader;
+  section.querySelector('input[name="loaderVersion"]').placeholder = fabric ? 'la última estable' : 'recomendada';
+  section.querySelector('.loader-hint').textContent = fabric
+    ? 'Si dejas Fabric vacío, el launcher instala la última versión estable del loader cada vez que sale una. Ponle un número para fijarla. Solo se pueden subir mods de Fabric.'
+    : 'Tiene que coincidir con la del servidor. Si dejas Forge vacío, el launcher instala la recomendada.';
+  section.querySelector('.drop-sub').textContent = fabric
+    ? 'o pulsa para elegirlos. Solo mods de Fabric. Un mod con el mismo nombre o identificador sustituye al anterior.'
+    : 'o pulsa para elegirlos. Un mod con el mismo nombre de archivo sustituye al anterior.';
 
   // No pisar lo que se esté escribiendo en el formulario de versiones.
   const form = section.querySelector('.version-form:not(.extras-form)');

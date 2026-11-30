@@ -92,10 +92,18 @@ module.exports = {
   // Avisa de un cierre por error (solo para las estadísticas del panel).
   reportCrash: (baseUrl, token, suspects) =>
     request(baseUrl, '/api/me/crash', { method: 'POST', token, body: { suspects } }),
-  searchCurseforge: (baseUrl, token, query, mcVersion) =>
-    request(baseUrl, `/api/curseforge/search?q=${encodeURIComponent(query)}&mc=${encodeURIComponent(mcVersion)}`, { token }),
-  curseforgeFile: (baseUrl, token, modId, mcVersion) =>
-    request(baseUrl, `/api/curseforge/mods/${encodeURIComponent(modId)}/file?mc=${encodeURIComponent(mcVersion)}`, { token }),
+  searchCurseforge: (baseUrl, token, query, mcVersion, loader = 'forge') =>
+    request(
+      baseUrl,
+      `/api/curseforge/search?q=${encodeURIComponent(query)}&mc=${encodeURIComponent(mcVersion)}&loader=${encodeURIComponent(loader)}`,
+      { token },
+    ),
+  curseforgeFile: (baseUrl, token, modId, mcVersion, loader = 'forge') =>
+    request(
+      baseUrl,
+      `/api/curseforge/mods/${encodeURIComponent(modId)}/file?mc=${encodeURIComponent(mcVersion)}&loader=${encodeURIComponent(loader)}`,
+      { token },
+    ),
   downloadMod: (baseUrl, token, modpackId, sha1, destPath) =>
     downloadFile(baseUrl, `/api/modpacks/${modpackId}/files/${sha1}`, token, destPath),
 };

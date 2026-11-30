@@ -5,9 +5,9 @@ const express = require('express');
 const multer = require('multer');
 const jwt = require('jsonwebtoken');
 const { rateLimit } = require('express-rate-limit');
-const { createStore, MODPACK_IDS } = require('./store');
+const { createStore, MODPACK_IDS, ADMIN_ONLY } = require('./store');
 const { normalizeUuid } = require('./external');
-const { readModId } = require('./jarinfo');
+const { readModId, readModInfo } = require('./jarinfo');
 const { writeBackup, restoreBackup, BackupError } = require('./backup');
 const { EXTRA_ROOTS, cleanExtraPath, extractExtras, ExtrasError } = require('./extras');
 
@@ -218,10 +218,12 @@ function createApp(options) {
     };
   }
 
+  const loaderName = (modpack) => (modpack.loader === 'fabric' ? 'Fabric' : 'Forge');
+
   function accessibleModpack(req) {
     const modpack = store.getModpack(req.params.id);
     if (!modpack) throw new HttpError(404, 'Ese modpack no existe.');
-    if (modpack.id === 'admin' && !isAdmin(req.session)) {
+    if (ADMIN_ONLY.has(modpack.id) && !isAdmin(req.session)) {
       throw new HttpError(403, 'Este modpack es solo para cuentas admin.');
     }
     return modpack;
@@ -295,7 +297,7 @@ function createApp(options) {
   });
 
   app.get('/api/modpacks', requirePlayer, (req, res) => {
-    const ids = isAdmin(req.session) ? MODPACK_IDS : ['normal'];
+    const ids = isAdmin(req.session) ? MODPACK_IDS : MODPACK_IDS.filter((id) => !ADMIN_ONLY.has(id));
     res.json({
       player: playerInfo(req.session),
       modpacks: ids.map((id) => store.publicModpack(store.getModpack(id))),
@@ -356,7 +358,9 @@ function createApp(options) {
 
   const CF_MINECRAFT = 432;
   const CF_MODS_CLASS = 6;
-  const CF_FORGE = 1;
+  // Tipos de loader en CurseForge. El launcher manda el de su modpack.
+  const CF_LOADERS = { forge: 1, fabric: 4 };
+  const cfLoader = (req) => CF_LOADERS[String(req.query.loader || 'forge')] || CF_LOADERS.forge;
   const CF_SHA1 = 1;
 
   function requireCurseforge(req, res, next) {
@@ -381,7 +385,7 @@ function createApp(options) {
       classId: CF_MODS_CLASS,
       searchFilter: query,
       gameVersion: mcVersion,
-      modLoaderType: CF_FORGE,
+      modLoaderType: cfLoader(req),
       sortField: 2, // popularidad
       sortOrder: 'desc',
       pageSize: 20,
@@ -400,14 +404,14 @@ function createApp(options) {
     });
   });
 
-  // El archivo más reciente de ese mod para esta versión de Minecraft y Forge.
+  // El archivo más reciente de ese mod para esta versión de Minecraft y loader.
   app.get('/api/curseforge/mods/:modId/file', requirePlayer, requireCurseforge, async (req, res) => {
     const { modId } = req.params;
     const mcVersion = String(req.query.mc || '');
     if (!/^\d{1,10}$/.test(modId) || !VERSION_RE.test(mcVersion)) throw new HttpError(400, 'Petición no válida.');
     const data = await askCurseforge(`/v1/mods/${modId}/files`, {
       gameVersion: mcVersion,
-      modLoaderType: CF_FORGE,
+      modLoaderType: cfLoader(req),
       pageSize: 20,
     });
     const files = (data && Array.isArray(data.data) ? data.data : [])
@@ -517,7 +521,12 @@ function createApp(options) {
           if (!filename) throw new Error('No es un .jar o el nombre no es válido.');
           if (file.size === 0 || !looksLikeJar(file.path)) throw new Error('El archivo no es un .jar válido.');
           const sha1 = await sha1OfFile(file.path);
-          const modId = await readModId(file.path);
+          const { modId, loaders } = await readModInfo(file.path);
+          // Un mod que es solo del otro loader no arrancaría: se avisa al subirlo.
+          const pack = panelModpack(req);
+          if (loaders.length > 0 && !loaders.includes(pack.loader)) {
+            throw new Error(`Es un mod de ${loaders[0] === 'fabric' ? 'Fabric' : 'Forge'} y este modpack es de ${loaderName(pack)}.`);
+          }
           const { replaced } = store.addMod(req.params.id, { tmpPath: file.path, filename, sha1, size: file.size, modId });
           results.push({ filename, ok: true, replaced: replaced.length > 0, replacedFiles: replaced });
         } catch (err) {
@@ -576,6 +585,8 @@ function createApp(options) {
     const to = panelModpack(req);
     const from = store.getModpack(req.params.from);
     if (!from || from.id === to.id) throw new HttpError(400, 'Modpack de origen no válido.');
+    // Los mods de Forge no funcionan en Fabric ni al revés.
+    if (from.loader !== to.loader) throw new HttpError(400, 'No se pueden copiar mods entre modpacks de Forge y de Fabric.');
     store.snapshot(to.id, `Antes de copiar los mods de ${from.name}`);
     store.copyMods(from.id, to.id);
     res.json(panelState());
@@ -597,11 +608,11 @@ function createApp(options) {
     }
     if (body.loaderVersion !== undefined) {
       const value = String(body.loaderVersion).trim();
-      if (value && !VERSION_RE.test(value)) throw new HttpError(400, 'Versión de Forge no válida.');
+      if (value && !VERSION_RE.test(value)) throw new HttpError(400, `Versión de ${loaderName(modpack)} no válida.`);
       fields.loaderVersion = value;
     }
     if (fields.mcVersion !== undefined || fields.loaderVersion !== undefined) {
-      store.snapshot(modpack.id, 'Antes de cambiar la versión de Minecraft o Forge');
+      store.snapshot(modpack.id, `Antes de cambiar la versión de Minecraft o ${loaderName(modpack)}`);
     }
     store.updateModpack(modpack.id, fields);
     res.json(panelState());

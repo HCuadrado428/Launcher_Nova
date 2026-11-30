@@ -8,7 +8,9 @@ const crypto = require('node:crypto');
 // hace falta una base de datos: basta con escribir el archivo de forma
 // atómica (temporal + rename) para que un corte a mitad no lo corrompa.
 
-const MODPACK_IDS = ['normal', 'admin'];
+const MODPACK_IDS = ['normal', 'admin', 'nova3'];
+// Modpacks que solo ven y descargan las cuentas admin.
+const ADMIN_ONLY = new Set(['admin', 'nova3']);
 const PLAYER_SEEN_INTERVAL_MS = 5 * 60 * 1000;
 // Versiones anteriores que se guardan de cada modpack para poder deshacer.
 const MAX_HISTORY = 15;
@@ -25,16 +27,28 @@ const MAX_SUSPECTS_PER_DAY = 60;
 const DEFAULT_MODPACKS = {
   normal: { name: 'NOVA 2', description: 'El modpack del servidor. Para todo el mundo.' },
   admin: { name: 'NOVA 2 · ADMIN', description: 'Modpack con herramientas de administración. Solo cuentas admin.' },
+  // Para ir probando los mods de la próxima temporada. Fabric; la versión del
+  // loader vacía hace que el launcher use la última estable.
+  nova3: {
+    name: 'NOVA 3 · PRUEBAS',
+    description: 'Modpack en preparación de NOVA 3, para probar mods. Solo cuentas admin.',
+    loader: 'fabric',
+    loaderVersion: '',
+  },
 };
 
+// Loaders que sabe instalar el launcher.
+const LOADERS = ['forge', 'fabric'];
+
 function emptyModpack(id) {
+  const defaults = DEFAULT_MODPACKS[id];
   return {
     id,
-    name: DEFAULT_MODPACKS[id].name,
-    description: DEFAULT_MODPACKS[id].description,
+    name: defaults.name,
+    description: defaults.description,
     mcVersion: '1.20.1',
-    loader: 'forge',
-    loaderVersion: '47.4.10',
+    loader: defaults.loader || 'forge',
+    loaderVersion: defaults.loaderVersion !== undefined ? defaults.loaderVersion : '47.4.10',
     mods: [],
     // Archivos sueltos que se reparten además de los mods (config, recursos, shaders).
     files: [],
@@ -755,4 +769,4 @@ function createStore(dataDir, { historyGroupMs = HISTORY_GROUP_MS } = {}) {
   };
 }
 
-module.exports = { createStore, MODPACK_IDS, versionHash };
+module.exports = { createStore, MODPACK_IDS, ADMIN_ONLY, LOADERS, versionHash };
