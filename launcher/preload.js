@@ -30,6 +30,8 @@ contextBridge.exposeInMainWorld('nova', {
   removeOwnMod: (modpackId, filename) => ipcRenderer.invoke('remove-own-mod', { modpackId, filename }),
   searchMods: (modpackId, query, source) => ipcRenderer.invoke('search-mods', { modpackId, query, source }),
   installMod: (modpackId, projectId, title) => ipcRenderer.invoke('install-mod', { modpackId, projectId, title }),
+  checkOwnUpdates: (id) => ipcRenderer.invoke('check-own-updates', id),
+  updateOwnMod: (modpackId, filename) => ipcRenderer.invoke('update-own-mod', { modpackId, filename }),
   playSecond: (nick) => ipcRenderer.invoke('play-second', nick),
   installUpdate: () => ipcRenderer.invoke('install-update'),
   exportLogs: (id) => ipcRenderer.invoke('export-logs', id),

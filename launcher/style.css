@@ -1097,6 +1097,9 @@ input[type='range']:disabled {
   font-size: 12px;
   margin-top: 1px;
 }
+.mods-list .mod-name small.mod-warn {
+  color: var(--glitch-red);
+}
 
 /* Los diálogos nunca se salen de la ventana: si no caben, se desplazan. */
 .settings {

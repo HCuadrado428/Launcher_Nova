@@ -557,8 +557,12 @@ ipcMain.handle('search-mods', async (event, { modpackId, query, source }) => {
   }));
 });
 
-ipcMain.handle('install-mod', async (event, { modpackId, projectId, title }) => {
-  const id = String(modpackId);
+ipcMain.handle('install-mod', (event, { modpackId, projectId, title }) =>
+  installOwnMod(String(modpackId), projectId, title),
+);
+
+// Instala (o pone al día) un mod propio de Modrinth o de CurseForge.
+async function installOwnMod(id, projectId, title) {
   if (busy || packInUse(id)) throw new Error(t('mods.closeFirst'));
   const manifest = await fetchManifest(id);
   if (curseforge.isCurseforgeId(projectId)) {
@@ -586,6 +590,46 @@ ipcMain.handle('install-mod', async (event, { modpackId, projectId, title }) => 
     manifestMods: manifest.mods,
     instanceDir: instanceDir(id),
   });
+}
+
+// Qué mods propios (instalados desde Modrinth o CurseForge) tienen una
+// versión más nueva, o ya no tienen ninguna para la versión del modpack:
+// { [archivo]: 'ok' | 'update' | 'incompatible' }. Sin conexión, {}.
+ipcMain.handle('check-own-updates', async (event, modpackId) => {
+  const id = String(modpackId);
+  const dir = instanceDir(id);
+  let manifest;
+  try {
+    manifest = await fetchManifest(id);
+  } catch {
+    return {};
+  }
+  const out = {};
+  try {
+    Object.assign(out, await modrinth.checkUpdates({ instanceDir: dir, mcVersion: manifest.mcVersion, loader: manifest.loader }));
+  } catch (err) {
+    console.warn('[AVISO] No se pudo comprobar Modrinth:', err.message);
+  }
+  for (const [filename, entry] of Object.entries(modrinth.loadRegistry(dir))) {
+    if (!entry || !curseforge.isCurseforgeId(entry.projectId) || !safeModFilename(filename)) continue;
+    const file = path.join(dir, 'mods', filename);
+    if (!fs.existsSync(file)) continue;
+    const modId = entry.projectId.slice(curseforge.PREFIX.length);
+    try {
+      const latest = await withSession((token) => api.curseforgeFile(backendUrl(), token, modId, manifest.mcVersion, manifest.loader));
+      out[filename] = latest.sha1 && latest.sha1 !== (await modrinth.sha1File(file)) ? 'update' : 'ok';
+    } catch (err) {
+      if (err.status === 404) out[filename] = 'incompatible';
+    }
+  }
+  return out;
+});
+
+ipcMain.handle('update-own-mod', (event, { modpackId, filename }) => {
+  const id = String(modpackId);
+  const entry = modrinth.loadRegistry(instanceDir(id))[String(filename)];
+  if (!entry || !entry.projectId) throw new Error(t('err.notYourMod'));
+  return installOwnMod(id, entry.projectId, entry.title);
 });
 
 // ============================================================================

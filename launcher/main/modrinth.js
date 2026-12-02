@@ -27,10 +27,17 @@ function setUserAgent(version) {
   userAgent = `HCuadrado428/Launcher_Nova/${version}`;
 }
 
-async function getJson(url) {
+async function getJson(url, body) {
   let res;
   try {
-    res = await fetch(url, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const headers = { 'User-Agent': userAgent };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    res = await fetch(url, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
   } catch (err) {
     throw new Error(t('err.modrinth'), { cause: err });
   }
@@ -188,6 +195,52 @@ function installedProjects(instanceDir) {
   return out;
 }
 
+// ---------- Actualizaciones de los mods propios ----------
+
+function sha1File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha1');
+    fs.createReadStream(file)
+      .on('data', (chunk) => hash.update(chunk))
+      .on('end', () => resolve(hash.digest('hex')))
+      .on('error', reject);
+  });
+}
+
+// Mods propios instalados desde Modrinth: { [archivo]: estado }, donde estado
+// es 'ok' (es la última versión), 'update' (hay otra más nueva) o
+// 'incompatible' (no hay ninguna para la versión de Minecraft y el loader
+// del modpack, p. ej. después de que el dueño cambie de versión). Una sola
+// petición a Modrinth para todos, por el SHA-1 de cada archivo.
+async function checkUpdates({ instanceDir, mcVersion, loader, apiUrl = API_URL }) {
+  const registry = loadRegistry(instanceDir);
+  const byHash = new Map();
+  for (const [filename, entry] of Object.entries(registry)) {
+    if (!entry || !entry.projectId || String(entry.projectId).startsWith('cf:') || !safeModFilename(filename)) continue;
+    const file = path.join(instanceDir, 'mods', filename);
+    if (!fs.existsSync(file)) continue;
+    byHash.set(await sha1File(file), filename);
+  }
+  if (byHash.size === 0) return {};
+  const latest = await getJson(`${apiUrl}/version_files/update`, {
+    hashes: [...byHash.keys()],
+    algorithm: 'sha1',
+    loaders: [loader],
+    game_versions: [mcVersion],
+  });
+  const out = {};
+  for (const [hash, filename] of byHash) {
+    const version = latest && latest[hash];
+    if (!version || !Array.isArray(version.files)) {
+      out[filename] = 'incompatible';
+      continue;
+    }
+    const same = version.files.some((f) => f.hashes && f.hashes.sha1 === hash);
+    out[filename] = same ? 'ok' : 'update';
+  }
+  return out;
+}
+
 // ---------- Descarga ----------
 
 // Baja el archivo a un temporal junto a su destino y devuelve la ruta del
@@ -260,6 +313,8 @@ async function installMod({ projectId, mcVersion, loader, manifestMods, instance
 
 module.exports = {
   searchMods,
+  checkUpdates,
+  sha1File,
   planInstall,
   installMod,
   installedProjects,

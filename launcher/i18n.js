@@ -251,6 +251,10 @@
     'mods.add': 'Añadir mods...',
     'mods.remove': 'Quitar',
     'mods.removeLabel': 'Quitar {name}',
+    'mods.update': 'Actualizar',
+    'mods.updating': 'Actualizando...',
+    'mods.updated': '{title} actualizado.',
+    'mods.incompatible': 'No tiene versión para este modpack: puede impedir que el juego arranque.',
     'mods.skipped': 'No se han añadido (ya son del modpack o el nombre no vale): {names}',
     'mods.closeFirst': 'Cierra antes el juego para cambiar los mods.',
 
@@ -561,6 +565,10 @@
     'mods.add': 'Add mods...',
     'mods.remove': 'Remove',
     'mods.removeLabel': 'Remove {name}',
+    'mods.update': 'Update',
+    'mods.updating': 'Updating...',
+    'mods.updated': '{title} updated.',
+    'mods.incompatible': 'No version for this modpack: it may stop the game from starting.',
     'mods.skipped': 'Not added (already part of the modpack, or the name is not valid): {names}',
     'mods.closeFirst': 'Close the game before changing mods.',
 
@@ -871,6 +879,10 @@
     'mods.add': 'Adicionar mods...',
     'mods.remove': 'Remover',
     'mods.removeLabel': 'Remover {name}',
+    'mods.update': 'Atualizar',
+    'mods.updating': 'Atualizando...',
+    'mods.updated': '{title} atualizado.',
+    'mods.incompatible': 'Não tem versão para este modpack: pode impedir que o jogo abra.',
     'mods.skipped': 'Não foram adicionados (já são do modpack ou o nome não é válido): {names}',
     'mods.closeFirst': 'Feche o jogo antes de mudar os mods.',
 

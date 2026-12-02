@@ -1267,6 +1267,7 @@ async function refreshMods() {
   );
   $('optionalEmpty').hidden = view.optional.length > 0;
 
+  const ownRows = new Map(); // archivo -> { li, name, remove }
   $('ownList').replaceChildren(
     ...view.own.map((mod) => {
       const { li, name, sizeEl } = modRow(mod.title || mod.filename, mod.size, mod.title ? mod.filename : '');
@@ -1288,10 +1289,55 @@ async function refreshMods() {
         else if (searchShown) runModSearch(searchQuery);
       });
       li.append(name, sizeEl, remove);
+      ownRows.set(mod.filename, { li, name, remove, title: mod.title || mod.filename });
       return li;
     }),
   );
   $('ownEmpty').hidden = view.own.length > 0;
+  if (ownRows.size > 0) markOwnUpdates(selectedId, ownRows);
+}
+
+// Después de pintar la lista se pregunta (sin hacer esperar) qué mods propios
+// tienen versión nueva o ya no valen para la versión del modpack.
+async function markOwnUpdates(packId, rows) {
+  let status = {};
+  try {
+    status = await bridge.checkOwnUpdates(packId);
+  } catch {
+    return;
+  }
+  if (packId !== selectedId) return;
+  for (const [filename, state] of Object.entries(status)) {
+    const row = rows.get(filename);
+    if (!row || !row.li.isConnected) continue;
+    if (state === 'incompatible') {
+      const warn = document.createElement('small');
+      warn.className = 'mod-warn';
+      warn.textContent = t('mods.incompatible');
+      row.name.append(warn);
+    } else if (state === 'update') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'remove-btn';
+      button.textContent = t('mods.update');
+      button.addEventListener('click', async () => {
+        if (isBusy()) {
+          showModsError(t('mods.closeFirst'));
+          return;
+        }
+        button.disabled = true;
+        button.textContent = t('mods.updating');
+        try {
+          await bridge.updateOwnMod(packId, filename);
+          toast(t('mods.updated', { title: row.title }));
+        } catch (err) {
+          toast(errorText(err), 'error');
+        }
+        refreshMods();
+      });
+      row.li.insertBefore(button, row.remove);
+    }
+  }
 }
 
 $('modsFolderBtn').addEventListener('click', () => bridge.openFolder(selectedId));

@@ -80,6 +80,20 @@ before(async () => {
         ],
       });
     }
+    if (url.pathname === '/v2/version_files/update' && req.method === 'POST') {
+      let raw = '';
+      req.on('data', (chunk) => {
+        raw += chunk;
+      });
+      req.on('end', () => {
+        const body = JSON.parse(raw);
+        requests.push({ path: url.pathname, body });
+        // «vieja» es una versión antigua del minimapa; JEI ya está al día; lo demás no tiene versión.
+        const known = { [sha1('vieja')]: versionsOf('mini')[1], [sha1(FILES['jei-15.jar'])]: versionsOf('jei')[0] };
+        json(Object.fromEntries(body.hashes.filter((h) => known[h]).map((h) => [h, known[h]])));
+      });
+      return;
+    }
     const version = /^\/v2\/project\/(\w+)\/version$/.exec(url.pathname);
     if (version) return json(versionsOf(version[1]));
     const project = /^\/v2\/project\/(\w+)$/.exec(url.pathname);
@@ -199,4 +213,28 @@ test('si el mod ya viene en el modpack con otro nombre, se detecta al abrir el .
   // Sin ese mod en el modpack, se instala con normalidad.
   const installed = await modrinth.installMod({ ...common(), projectId: 'xaero', manifestMods: [], instanceDir, downloadOrigins: [base] });
   assert.deepEqual(installed, [{ title: "Xaero's Minimap", filename: 'Xaeros_Minimap_23.jar' }]);
+});
+
+test('dice qué mods propios tienen versión nueva y cuáles ya no valen', async () => {
+  const instanceDir = path.join(tmp, 'inst-check');
+  const modsDir = path.join(instanceDir, 'mods');
+  fs.mkdirSync(modsDir, { recursive: true });
+  fs.writeFileSync(path.join(modsDir, 'minimapa-1.0.jar'), 'vieja');
+  fs.writeFileSync(path.join(modsDir, 'jei-15.jar'), FILES['jei-15.jar']);
+  fs.writeFileSync(path.join(modsDir, 'otro.jar'), 'sin versión para 1.20.1');
+  fs.writeFileSync(path.join(modsDir, 'cf.jar'), 'de curseforge');
+  fs.writeFileSync(path.join(modsDir, 'a-mano.jar'), 'puesto a mano');
+  fs.writeFileSync(
+    path.join(instanceDir, '.nova-own.json'),
+    JSON.stringify({
+      'minimapa-1.0.jar': { projectId: 'mini', title: 'Mini Mapa' },
+      'jei-15.jar': { projectId: 'jei', title: 'JEI' },
+      'otro.jar': { projectId: 'otro', title: 'Otro' },
+      'cf.jar': { projectId: 'cf:123', title: 'De CurseForge' },
+    }),
+  );
+  const result = await modrinth.checkUpdates({ ...common(), instanceDir });
+  assert.deepEqual(result, { 'minimapa-1.0.jar': 'update', 'jei-15.jar': 'ok', 'otro.jar': 'incompatible' });
+  const sent = requests.filter((r) => r.path === '/v2/version_files/update').at(-1).body;
+  assert.deepEqual([sent.loaders, sent.game_versions, sent.hashes.length], [['forge'], ['1.20.1'], 3]);
 });
