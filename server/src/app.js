@@ -9,6 +9,7 @@ const { createStore, MODPACK_IDS, ADMIN_ONLY } = require('./store');
 const { normalizeUuid } = require('./external');
 const { readModId, readModInfo } = require('./jarinfo');
 const { writeBackup, restoreBackup, BackupError } = require('./backup');
+const { createAutoBackup } = require('./autobackup');
 const { EXTRA_ROOTS, cleanExtraPath, extractExtras, ExtrasError } = require('./extras');
 
 const MAX_MOD_SIZE = 300 * 1024 * 1024; // por .jar
@@ -859,6 +860,54 @@ function createApp(options) {
     },
   );
 
+  // ---------- Copia automática en el Bucket ----------
+
+  // Solo existe si el servidor tiene un Bucket conectado (options.bucket).
+  const autoBackup = options.bucket
+    ? createAutoBackup({ store, s3: options.bucket, ...(options.autoBackup || {}) })
+    : null;
+
+  async function autoBackupState() {
+    if (!autoBackup) return { enabled: false };
+    let copies = null;
+    let listError = null;
+    try {
+      copies = (await autoBackup.copies()).map((item) => ({ key: item.key, size: item.size, at: item.lastModified }));
+    } catch (err) {
+      listError = err.message;
+    }
+    return {
+      enabled: true,
+      hourUtc: autoBackup.hourUtc,
+      keep: autoBackup.keep,
+      running: autoBackup.status.running,
+      last: autoBackup.status.last,
+      lastError: autoBackup.status.lastError,
+      listError,
+      copies,
+    };
+  }
+
+  app.get('/api/panel/autobackup', requireOwner, async (req, res) => {
+    res.json(await autoBackupState());
+  });
+
+  // Hace una copia ya. No espera a que termine (con muchos mods tarda): el
+  // panel vuelve a preguntar el estado.
+  app.post('/api/panel/autobackup/run', requireOwner, async (req, res) => {
+    if (!autoBackup) throw new HttpError(400, 'El servidor no tiene un Bucket conectado.');
+    autoBackup.runNow();
+    res.json(await autoBackupState());
+  });
+
+  // Enlace de descarga de una copia del Bucket, válido cinco minutos.
+  app.post('/api/panel/autobackup/link', requireOwner, (req, res) => {
+    if (!autoBackup) throw new HttpError(400, 'El servidor no tiene un Bucket conectado.');
+    const key = req.body ? req.body.key : null;
+    if (!autoBackup.isValidKey(key)) throw new HttpError(400, 'Esa copia no existe.');
+    res.json({ url: options.bucket.presignGet(key, { expires: 300, filename: key.slice(key.lastIndexOf('/') + 1) }) });
+  });
+
   // Invitación al Discord: el botón «Abrir Discord» de la ayuda del launcher.
   // Modo mantenimiento: { message } lo pone; { message: null } lo quita.
   app.put('/api/panel/maintenance', requireOwner, (req, res) => {
@@ -990,6 +1039,7 @@ function createApp(options) {
 
   // Escribe a disco lo pendiente; lo llama index.js antes de apagar.
   app.flushData = () => store.flush();
+  app.autoBackup = autoBackup;
   return app;
 }
 
