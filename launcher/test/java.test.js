@@ -5,13 +5,59 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const crypto = require('node:crypto');
-const { ensureJava, runtimeFor, javaMajor } = require('../main/java');
+const { ensureJava, runtimeFor, requiredRuntime, runtimeFromVersionJson, javaMajor } = require('../main/java');
 
 test('cada versión de Minecraft pide su Java', () => {
   assert.equal(runtimeFor('1.20.1').major, 17);
   assert.equal(runtimeFor('1.16.5').major, 8);
   assert.equal(runtimeFor('1.17.1').major, 16);
   assert.equal(runtimeFor('1.21.1').major, 21);
+  // Numeración por año de Mojang: nunca debe caer en Java 8.
+  assert.equal(runtimeFor('26.1').major, 25);
+  assert.equal(runtimeFor('26.1.2').major, 25);
+});
+
+test('lee el Java que pide la propia versión', async () => {
+  assert.deepEqual(runtimeFromVersionJson({ javaVersion: { component: 'java-runtime-delta', majorVersion: 21 } }), {
+    target: 'java-runtime-delta',
+    major: 21,
+  });
+  assert.equal(runtimeFromVersionJson({ javaVersion: { component: '../x', majorVersion: 21 } }), null);
+  assert.equal(runtimeFromVersionJson({}), null);
+
+  // Ya instalada: se lee del disco, sin red.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-javaver-'));
+  fs.mkdirSync(path.join(root, 'versions', '26.1'), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, 'versions', '26.1', '26.1.json'),
+    JSON.stringify({ javaVersion: { component: 'java-runtime-zeta', majorVersion: 27 } }),
+  );
+  assert.deepEqual(await requiredRuntime({ mcVersion: '26.1', gameRoot: root, manifestUrl: 'http://127.0.0.1:1/x' }), {
+    target: 'java-runtime-zeta',
+    major: 27,
+  });
+
+  // Sin instalar: se pregunta a la lista de versiones de Mojang.
+  const server = http.createServer((req, res) => {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    if (req.url === '/manifest.json') return res.end(JSON.stringify({ versions: [{ id: '1.20.1', url: `${base}/1.20.1.json` }] }));
+    if (req.url === '/1.20.1.json') return res.end(JSON.stringify({ javaVersion: { component: 'java-runtime-gamma', majorVersion: 17 } }));
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const manifestUrl = `http://127.0.0.1:${server.address().port}/manifest.json`;
+    assert.deepEqual(await requiredRuntime({ mcVersion: '1.20.1', gameRoot: root, manifestUrl }), {
+      target: 'java-runtime-gamma',
+      major: 17,
+    });
+    // Una versión que Mojang no conoce: estimación por el número.
+    assert.equal((await requiredRuntime({ mcVersion: '1.16.5', gameRoot: root, manifestUrl })).major, 8);
+  } finally {
+    server.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // Descarga un "Java" de mentira desde un servidor local que imita el índice

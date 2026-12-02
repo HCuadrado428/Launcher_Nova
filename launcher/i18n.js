@@ -117,9 +117,15 @@
 
     'update.text': 'Hay una versión nueva del launcher (v{version}) lista para instalar.',
     'update.button': 'Reiniciar y actualizar',
+    'tray.tooltip': 'Nova Launcher · juego abierto',
+    'tray.open': 'Abrir el launcher',
+    'tray.quit': 'Cerrar el launcher',
+    'tray.hiddenTitle': 'El launcher sigue abierto',
+    'tray.hiddenBody': 'Está en la bandeja hasta que cierres el juego, para avisarte si se cierra por un error.',
 
     'pack.tag.normal': 'MODPACK DEL SERVIDOR',
     'pack.tag.admin': 'SOLO ADMINS',
+    'pack.tag.nova3': 'PRUEBAS · SOLO ADMINS',
     'pack.tag.other': 'MODPACK',
     'pack.mods': '{n} mods',
     'pack.updatedOn': 'Actualizado el {date}',
@@ -422,9 +428,15 @@
 
     'update.text': 'A new version of the launcher (v{version}) is ready to install.',
     'update.button': 'Restart and update',
+    'tray.tooltip': 'Nova Launcher · game running',
+    'tray.open': 'Open the launcher',
+    'tray.quit': 'Quit the launcher',
+    'tray.hiddenTitle': 'The launcher is still running',
+    'tray.hiddenBody': 'It stays in the tray until you close the game, so it can tell you if the game crashes.',
 
     'pack.tag.normal': 'SERVER MODPACK',
     'pack.tag.admin': 'ADMINS ONLY',
+    'pack.tag.nova3': 'TESTING · ADMINS ONLY',
     'pack.tag.other': 'MODPACK',
     'pack.mods': '{n} mods',
     'pack.updatedOn': 'Updated {date}',
@@ -725,9 +737,15 @@
 
     'update.text': 'Há uma versão nova do launcher (v{version}) pronta para instalar.',
     'update.button': 'Reiniciar e atualizar',
+    'tray.tooltip': 'Nova Launcher · jogo aberto',
+    'tray.open': 'Abrir o launcher',
+    'tray.quit': 'Fechar o launcher',
+    'tray.hiddenTitle': 'O launcher continua aberto',
+    'tray.hiddenBody': 'Fica na bandeja até você fechar o jogo, para avisar se ele fechar por um erro.',
 
     'pack.tag.normal': 'MODPACK DO SERVIDOR',
     'pack.tag.admin': 'SÓ ADMINS',
+    'pack.tag.nova3': 'TESTES · SÓ ADMINS',
     'pack.tag.other': 'MODPACK',
     'pack.mods': '{n} mods',
     'pack.updatedOn': 'Atualizado em {date}',

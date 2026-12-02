@@ -9,13 +9,49 @@ const { t } = require('../i18n');
 // launcher de Minecraft) y la descarga la primera vez: así nadie tiene que
 // instalar Java a mano ni acertar con la versión.
 
-// Qué runtime de Mojang corresponde a cada versión de Minecraft.
+// Qué runtime de Mojang corresponde a cada versión de Minecraft, a ojo por
+// el número. Solo se usa si no se puede leer lo que pide la propia versión
+// (requiredRuntime, más abajo). Desde 2026 Mojang numera por año («26.1»).
 function runtimeFor(mcVersion) {
-  const [, minor = 0, patch = 0] = mcVersion.split('.').map(Number);
+  const [first = 1, minor = 0, patch = 0] = String(mcVersion).split('.').map((n) => Number.parseInt(n, 10) || 0);
+  if (first >= 26) return { target: 'java-runtime-epsilon', major: 25 };
   if (minor <= 16) return { target: 'jre-legacy', major: 8 };
   if (minor === 17) return { target: 'java-runtime-alpha', major: 16 };
   if (minor < 20 || (minor === 20 && patch <= 4)) return { target: 'java-runtime-gamma', major: 17 };
   return { target: 'java-runtime-delta', major: 21 };
+}
+
+const VERSION_MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
+const MC_VERSION_RE = /^[\w.+-]{1,64}$/;
+
+// { target, major } a partir del apartado «javaVersion» del JSON de una versión.
+function runtimeFromVersionJson(json) {
+  const java = json && json.javaVersion;
+  if (!java || typeof java.component !== 'string' || !/^[\w-]{1,40}$/.test(java.component)) return null;
+  if (!Number.isInteger(java.majorVersion) || java.majorVersion < 8) return null;
+  return { target: java.component, major: java.majorVersion };
+}
+
+// El Java que pide la versión de Minecraft: de su JSON ya descargado en
+// gameRoot, o del de Mojang. Si no hay manera (sin conexión), a ojo.
+async function requiredRuntime({ mcVersion, gameRoot, manifestUrl = VERSION_MANIFEST_URL }) {
+  if (!MC_VERSION_RE.test(String(mcVersion))) return runtimeFor(mcVersion);
+  try {
+    const local = JSON.parse(fs.readFileSync(path.join(gameRoot, 'versions', mcVersion, `${mcVersion}.json`), 'utf8'));
+    const found = runtimeFromVersionJson(local);
+    if (found) return found;
+  } catch {
+    // Aún no está instalada: se pregunta a Mojang.
+  }
+  try {
+    const list = await fetchJson(manifestUrl);
+    const entry = (list.versions || []).find((v) => v.id === mcVersion);
+    const found = entry && runtimeFromVersionJson(await fetchJson(entry.url));
+    if (found) return found;
+  } catch {
+    // Sin conexión con Mojang: se sigue con la estimación.
+  }
+  return runtimeFor(mcVersion);
 }
 
 const RUNTIME_INDEX_URL =
@@ -65,8 +101,18 @@ function javaMajor(javaPath) {
   });
 }
 
-async function ensureJava({ runtimeDir, mcVersion, customPath, onProgress = () => {}, runtimeIndexUrl = RUNTIME_INDEX_URL }) {
-  const wanted = runtimeFor(mcVersion);
+// gameRoot: carpeta game/ del launcher. Si se da, se mira qué Java pide de
+// verdad la versión (versionManifestUrl); si no, se estima por el número.
+async function ensureJava({
+  runtimeDir,
+  mcVersion,
+  customPath,
+  gameRoot = null,
+  onProgress = () => {},
+  runtimeIndexUrl = RUNTIME_INDEX_URL,
+  versionManifestUrl = VERSION_MANIFEST_URL,
+}) {
+  const wanted = gameRoot ? await requiredRuntime({ mcVersion, gameRoot, manifestUrl: versionManifestUrl }) : runtimeFor(mcVersion);
 
   if (customPath) {
     if (!fs.existsSync(customPath)) throw new Error(t('err.javaPathGone'));
@@ -114,4 +160,4 @@ async function ensureJava({ runtimeDir, mcVersion, customPath, onProgress = () =
   return { javaPath: exe, warning: null };
 }
 
-module.exports = { ensureJava, runtimeFor, javaMajor };
+module.exports = { ensureJava, runtimeFor, requiredRuntime, runtimeFromVersionJson, javaMajor };

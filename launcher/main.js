@@ -10,6 +10,7 @@ const {
   nativeImage,
   clipboard,
   Notification,
+  Tray,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -608,7 +609,7 @@ ipcMain.handle('import-sources', (event, modpackId) => {
   const found = importer.findInstances();
   // El otro modpack del propio launcher también vale como origen (p. ej.
   // llevar los ajustes del normal al de admins).
-  for (const other of ['normal', 'admin']) {
+  for (const other of ['normal', 'admin', 'nova3']) {
     const dir = importer.resolveGameDir(instanceDir(other));
     if (dir) found.push({ launcher: 'Nova Launcher', name: other, path: dir });
   }
@@ -723,6 +724,7 @@ async function play(modpackId) {
   progress(2, t('prog.javaReady'));
   const java = await ensureJava({
     runtimeDir: RUNTIME_DIR,
+    gameRoot: GAME_ROOT,
     mcVersion: manifest.mcVersion,
     customPath: cfg.javaPath,
     onProgress: (p) => progress(2, p.label, p.percent),
@@ -836,6 +838,7 @@ async function play(modpackId) {
         const playtime = addPlaytime(loadConfig().playtime, modpackId, game.startedAt, Date.now());
         saveConfig({ playtime });
         send('game-closed', { code, crash, modpackId, playtime });
+        afterGameClosed(Boolean(crash));
       },
     },
   );
@@ -905,6 +908,7 @@ async function playSecond(nick) {
   prepareSeat(mainDir, dir);
   const log = (line) => {
     first.log.push(line);
+    if (first.log.length > MAX_GAME_LOG_LINES) first.log.splice(0, first.log.length - MAX_GAME_LOG_LINES);
     send('game-log', { modpackId: pack, line });
   };
   if (character.model && !selectModel(dir, character.model)) log(t('char.modelMissing', { model: character.model }));
@@ -942,6 +946,7 @@ async function playSecond(nick) {
         const crash = failed ? analyzeCrash({ instanceDir: dir, since: game.startedAt - 5000, logLines: game.log }) : null;
         if (failed) reportCrash(crash);
         send('game-closed', { code, crash, modpackId: seat });
+        afterGameClosed(Boolean(crash));
       },
     },
   );
@@ -1033,7 +1038,9 @@ ipcMain.handle('reset-config', (event, modpackId) => {
 });
 
 ipcMain.handle('repair', (event, modpackId) => {
-  fs.rmSync(path.join(instanceDir(String(modpackId)), META_FILE), { force: true });
+  const id = String(modpackId);
+  if (busy || packInUse(id)) throw new Error(t('play.closeFirst'));
+  fs.rmSync(path.join(instanceDir(id), META_FILE), { force: true });
   return true;
 });
 
@@ -1174,12 +1181,7 @@ function checkEventAlert() {
     body: t('event.alertBody'),
     icon: ICON_PATH,
   });
-  notification.on('click', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  });
+  notification.on('click', showWindow);
   notification.show();
 }
 
@@ -1224,18 +1226,77 @@ function createWindow() {
     return { action: 'deny' };
   });
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  // Con un juego abierto, cerrar la ventana la esconde en la bandeja: así se
+  // sigue contando el tiempo jugado y se avisa si el juego se cierra por error.
+  mainWindow.on('close', (event) => {
+    if (quitting || games.size === 0) return;
+    event.preventDefault();
+    hideToTray();
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
+// ---------- Bandeja (launcher escondido con el juego abierto) ----------
+
+let tray = null;
+let quitting = false;
+
+function showWindow() {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+}
+
+function hideToTray() {
+  if (!mainWindow) return;
+  mainWindow.hide();
+  if (!tray) {
+    tray = new Tray(ICON_PATH);
+    tray.setToolTip(t('tray.tooltip'));
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: t('tray.open'), click: showWindow },
+        {
+          label: t('tray.quit'),
+          click: () => {
+            quitting = true;
+            app.quit();
+          },
+        },
+      ]),
+    );
+    tray.on('click', showWindow);
+    if (Notification.isSupported()) {
+      new Notification({ title: t('tray.hiddenTitle'), body: t('tray.hiddenBody'), icon: ICON_PATH }).show();
+    }
+  }
+}
+
+// Al cerrarse un juego con la ventana escondida: si ha sido por un error se
+// vuelve a enseñar (con el aviso); si no queda ninguno abierto, el launcher se
+// cierra, que es lo que el jugador pidió al cerrar la ventana.
+function afterGameClosed(failed) {
+  if (!tray) return;
+  if (failed) showWindow();
+  else if (games.size === 0) {
+    quitting = true;
+    app.quit();
+  }
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+  app.on('second-instance', () => showWindow());
+  app.on('before-quit', () => {
+    quitting = true;
   });
   app.whenReady().then(() => {
     // Idioma guardado o, la primera vez, el del sistema.
