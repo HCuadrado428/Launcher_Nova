@@ -123,7 +123,8 @@ function createS3({ bucket, endpoint, accessKeyId, secretAccessKey, region = 'au
   const agent = base.protocol === 'http:' ? http : https;
   const auth = { accessKeyId, secretAccessKey, region };
 
-  function request(method, key, { query = {}, body = null, size = 0, payloadHash = EMPTY_SHA256, contentType } = {}) {
+  // sink: si se da, la respuesta (cuando va bien) se escribe ahí en vez de leerse como texto.
+  function request(method, key, { query = {}, body = null, size = 0, payloadHash = EMPTY_SHA256, contentType, sink } = {}) {
     const path = `${prefix}/${key ? encodeKey(key) : ''}`;
     const headers = {
       host,
@@ -138,6 +139,10 @@ function createS3({ bucket, endpoint, accessKeyId, secretAccessKey, region = 'au
       const req = agent.request(
         { protocol: base.protocol, hostname: pathStyle ? base.hostname : `${bucket}.${base.hostname}`, port: base.port || undefined, method, path: qs ? `${path}?${qs}` : path, headers },
         (res) => {
+          if (sink && res.statusCode < 300) {
+            pipeline(res, sink).then(() => resolve(''), reject);
+            return;
+          }
           const chunks = [];
           res.on('data', (chunk) => chunks.push(chunk));
           res.on('end', () => {
@@ -183,6 +188,15 @@ function createS3({ bucket, endpoint, accessKeyId, secretAccessKey, region = 'au
         token = xmlValues(xml, 'IsTruncated')[0] === 'true' ? xmlValues(xml, 'NextContinuationToken')[0] : null;
       } while (token);
       return items;
+    },
+
+    async getText(key) {
+      return request('GET', key);
+    },
+
+    // Descarga un objeto a un archivo local.
+    async download(key, file) {
+      await request('GET', key, { sink: fs.createWriteStream(file) });
     },
 
     async remove(key) {
