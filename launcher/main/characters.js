@@ -90,6 +90,7 @@ function modelInfo(file) {
   if (buffer[0] === 0x53) {
     const length = readVarInt(buffer, 1);
     if (length && length.value > 0 && length.value <= 200 && length.next + length.value <= buffer.length) {
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: se quitan a propósito
       info.name = buffer.toString('utf8', length.next, length.next + length.value).replace(/[\u0000-\u001f]/g, '').trim();
     }
   }

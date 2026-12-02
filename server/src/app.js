@@ -346,6 +346,7 @@ function createApp(options) {
         ...new Set(
           raw
             .filter((name) => typeof name === 'string')
+            // biome-ignore lint/suspicious/noControlCharactersInRegex: se quitan a propósito
             .map((name) => name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60))
             .filter(Boolean),
         ),
@@ -972,7 +973,7 @@ function createApp(options) {
     }),
   );
 
-  // biome-ignore lint/correctness/noUnusedVariables: Express reconoce el manejador de errores por sus 4 argumentos
+  // Express reconoce el manejador de errores por sus 4 argumentos (next incluido).
   app.use((err, req, res, next) => {
     const status = err.status || err.statusCode || 500;
     if (status >= 500) console.error('[ERROR]', err);

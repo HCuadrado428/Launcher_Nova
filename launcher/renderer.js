@@ -595,7 +595,8 @@ function renderConsole(toBottom = false) {
 }
 
 function addLog({ modpackId, line }) {
-  const lines = logs[modpackId] || (logs[modpackId] = []);
+  if (!logs[modpackId]) logs[modpackId] = [];
+  const lines = logs[modpackId];
   lines.push(line.replace(/\s+$/, ''));
   if (lines.length > MAX_LOG_LINES) lines.splice(0, lines.length - MAX_LOG_LINES);
   if (modpackId === selectedId) renderConsole();
