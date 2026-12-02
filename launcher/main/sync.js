@@ -109,7 +109,10 @@ function wantedMods(manifestMods, disabled = []) {
 // Decide qué hay que borrar y qué hay que bajar. Solo se tocan los archivos
 // que puso el launcher (los que constan en el meta local): si el jugador ha
 // metido a mano un mod suyo en la carpeta, se respeta.
-function planSync(localMods, remoteMods, existingFiles) {
+// sizeOf(filename): tamaño en disco (o null). Un mod que no mide lo que dice
+// el modpack (descarga cortada, archivo dañado) se vuelve a bajar, sin
+// esperar a que el jugador pulse Reparar.
+function planSync(localMods, remoteMods, existingFiles, sizeOf = null) {
   const remoteByName = new Map(remoteMods.map((m) => [m.filename.toLowerCase(), m]));
   const localByName = new Map(localMods.map((m) => [m.filename.toLowerCase(), m]));
   const existing = new Set([...existingFiles].map((f) => f.toLowerCase()));
@@ -117,7 +120,8 @@ function planSync(localMods, remoteMods, existingFiles) {
   const toDelete = localMods.filter((m) => !remoteByName.has(m.filename.toLowerCase()));
   const toDownload = remoteMods.filter((m) => {
     const local = localByName.get(m.filename.toLowerCase());
-    return !local || local.sha1 !== m.sha1 || !existing.has(m.filename.toLowerCase());
+    if (!local || local.sha1 !== m.sha1 || !existing.has(m.filename.toLowerCase())) return true;
+    return Boolean(sizeOf && m.size > 0 && sizeOf(m.filename) !== m.size);
   });
   return { toDelete, toDownload };
 }
@@ -160,7 +164,14 @@ async function syncMods({ instanceDir, manifest, download, disabled = [], onProg
 
   const remoteMods = wantedMods(manifest.mods, disabled);
   const meta = loadMeta(instanceDir);
-  const { toDelete, toDownload } = planSync(meta.mods, remoteMods, fs.readdirSync(modsDir));
+  const sizeOf = (filename) => {
+    try {
+      return fs.statSync(path.join(modsDir, filename)).size;
+    } catch {
+      return null;
+    }
+  };
+  const { toDelete, toDownload } = planSync(meta.mods, remoteMods, fs.readdirSync(modsDir), sizeOf);
 
   // Archivos sueltos (config, recursos, shaders).
   const currentSha1 = async (filePath) => {

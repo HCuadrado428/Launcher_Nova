@@ -125,6 +125,12 @@ test('instala, actualiza y limpia los mods siguiendo al panel', async () => {
   const repair = await sync(token, 'normal', dir);
   assert.equal(repair.downloaded, 1);
   assert.ok(fs.existsSync(path.join(dir, 'mods', 'farmers.jar')));
+
+  // Y si se queda a medias (otro tamaño), también, sin pulsar Reparar.
+  fs.writeFileSync(path.join(dir, 'mods', 'create.jar'), 'cortado');
+  const resized = await sync(token, 'normal', dir);
+  assert.equal(resized.downloaded, 1);
+  assert.ok(fs.readFileSync(path.join(dir, 'mods', 'create.jar')).equals(jar('create 2')));
 });
 
 test('el modpack admin solo se puede sincronizar con una cuenta admin', async () => {
