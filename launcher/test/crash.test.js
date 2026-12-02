@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { analyzeCrash, parseCrashReport } = require('../main/crash');
+const { analyzeCrash, parseCrashReport, parseFabricLog } = require('../main/crash');
 const { writeLogsZip, redact } = require('../main/logs');
 
 // Informe con el formato de Forge 1.20.1 cuando señala a un mod.
@@ -172,5 +172,50 @@ test('los registros de la segunda ventana van en su propia carpeta del zip', asy
     assert.match(execFileSync('unzip', ['-p', dest, 'launcher.txt'], { encoding: 'utf8' }), /Segunda ventana: Finn con 4 GB/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Informe de Fabric: sin «Suspected Mods», con los mixins de la traza.
+const FABRIC_REPORT = `---- Minecraft Crash Report ----
+Time: 2026-12-02 10:00:00
+Description: Unexpected error
+
+java.lang.NullPointerException: boom
+	at net.minecraft.class_310.method_1574(class_310.java:100)
+
+Mixins in Stacktrace:
+	net.minecraft.class_310:
+		fabricloader.mixins.json:Foo (from mod fabricloader)
+		sodium.mixins.json:core.MinecraftClientMixin (from mod sodium)
+		iris.mixins.json:MixinMinecraft (from mod iris)
+
+-- Head --
+`;
+
+test('en Fabric señala los mods de los mixins de la traza', () => {
+  const parsed = parseCrashReport(FABRIC_REPORT);
+  assert.equal(parsed.description, 'Unexpected error');
+  assert.deepEqual(parsed.suspects, ['sodium', 'iris']);
+});
+
+test('en Fabric entiende los mods incompatibles de la consola', () => {
+  const lines = [
+    '[main/ERROR]: Incompatible mods found!',
+    ' - Mod \'Iris\' (iris) 1.7.0 is incompatible with mod \'OptiFabric\' (optifabric).',
+    ' - Mod \'Fabric Loader\' (fabricloader) 0.16.0',
+  ];
+  assert.deepEqual(parseFabricLog(lines), { description: 'Incompatible mods found!', suspects: ['Iris', 'OptiFabric'] });
+  assert.deepEqual(parseFabricLog(['Mixin apply for mod create failed create.mixins.json:X']), {
+    description: 'Mixin apply for mod create failed',
+    suspects: ['create'],
+  });
+  assert.equal(parseFabricLog(['todo bien']), null);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nova-fabriccrash-'));
+  try {
+    const crash = analyzeCrash({ instanceDir: tmp, since: 0, logLines: lines });
+    assert.deepEqual(crash.suspects, ['Iris', 'OptiFabric']);
+    assert.equal(crash.hasReport, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
