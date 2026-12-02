@@ -218,7 +218,8 @@ function createApp(options) {
     };
   }
 
-  const loaderName = (modpack) => (modpack.loader === 'fabric' ? 'Fabric' : 'Forge');
+  const LOADER_NAMES = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', quilt: 'Quilt' };
+  const loaderName = (modpack) => LOADER_NAMES[modpack.loader] || 'Forge';
 
   function accessibleModpack(req) {
     const modpack = store.getModpack(req.params.id);
@@ -529,7 +530,7 @@ function createApp(options) {
           const pack = panelModpack(req);
           if (!force && loaders.length > 0 && !loaders.includes(pack.loader)) {
             const error = new Error(
-              `Parece un mod de ${loaders[0] === 'fabric' ? 'Fabric' : 'Forge'} y este modpack es de ${loaderName(pack)}.`,
+              `Parece un mod de ${LOADER_NAMES[loaders[0]] || loaders[0]} y este modpack es de ${loaderName(pack)}.`,
             );
             error.code = 'wrong-loader';
             throw error;
