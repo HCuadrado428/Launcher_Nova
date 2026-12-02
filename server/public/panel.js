@@ -240,6 +240,7 @@ async function enterPanel(email) {
   panel.hidden = false;
   render();
   startLive();
+  loadAutoBackup();
 }
 
 async function onGoogleCredential(response) {
@@ -1189,6 +1190,79 @@ document.getElementById('backupRestore').addEventListener('click', () => {
   };
   xhr.onerror = () => done('Se cortó la conexión al subir la copia. No se ha cambiado nada.', 'error');
   xhr.send(form);
+});
+
+// ---------- Copias automáticas en el Bucket ----------
+
+let autoBackupTimer = null;
+
+// Hora UTC de la copia diaria -> hora local de quien mira el panel.
+function localHour(hourUtc) {
+  const d = new Date();
+  d.setUTCHours(hourUtc, 0, 0, 0);
+  return d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderAutoBackup(data) {
+  const status = document.getElementById('autoBackupStatus');
+  const list = document.getElementById('autoBackupList');
+  const runButton = document.getElementById('autoBackupRun');
+  list.replaceChildren();
+  if (!data.enabled) {
+    status.textContent =
+      'Desactivadas: el servidor no tiene un Bucket conectado. Mientras tanto, descarga la copia a mano de vez en cuando.';
+    runButton.hidden = true;
+    return;
+  }
+  runButton.hidden = false;
+  runButton.disabled = data.running;
+  runButton.textContent = data.running ? 'Haciendo la copia...' : 'Hacer una copia ahora';
+  const parts = [`Cada día a las ${localHour(data.hourUtc)} se sube una copia completa al Bucket y se guardan las ${data.keep} últimas.`];
+  if (data.lastError && (!data.last || data.lastError.at > data.last.at)) {
+    parts.push(`La última falló (${formatDate(data.lastError.at)}): ${data.lastError.message}`);
+  }
+  if (data.listError) parts.push(`No se pudo leer el Bucket: ${data.listError}`);
+  else if (data.copies && data.copies.length === 0) parts.push('Todavía no hay ninguna.');
+  else parts.push('Para volver a una, descárgala y usa «Restaurar una copia...».');
+  status.textContent = parts.join(' ');
+
+  for (const copy of data.copies || []) {
+    const li = document.createElement('li');
+    const label = document.createElement('span');
+    label.textContent = `${formatDate(copy.at)} · ${formatSize(copy.size)}`;
+    const button = smallButton('Descargar');
+    button.addEventListener('click', async () => {
+      try {
+        const { url } = await api('/api/panel/autobackup/link', { method: 'POST', body: { key: copy.key } });
+        window.location.assign(url);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    li.append(label, button);
+    list.append(li);
+  }
+
+  // Mientras se hace una copia, se vuelve a preguntar cada pocos segundos.
+  clearTimeout(autoBackupTimer);
+  if (data.running) autoBackupTimer = setTimeout(loadAutoBackup, 5000);
+}
+
+async function loadAutoBackup() {
+  try {
+    renderAutoBackup(await api('/api/panel/autobackup'));
+  } catch (err) {
+    document.getElementById('autoBackupStatus').textContent = err.message;
+  }
+}
+
+document.getElementById('autoBackupRun').addEventListener('click', async () => {
+  try {
+    renderAutoBackup(await api('/api/panel/autobackup/run', { method: 'POST' }));
+    toast('Haciendo la copia. Puede tardar unos minutos.');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 });
 
 // ---------- Novedades y evento ----------
