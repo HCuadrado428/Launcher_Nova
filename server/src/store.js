@@ -52,6 +52,9 @@ function emptyModpack(id) {
     mods: [],
     // Archivos sueltos que se reparten además de los mods (config, recursos, shaders).
     files: [],
+    // Notas de la versión: qué ha cambiado, escritas por el dueño. El
+    // launcher las enseña junto al modpack.
+    notes: { text: '', updatedAt: null },
     updatedAt: null,
   };
 }
@@ -79,6 +82,8 @@ function normalize(data) {
     data.modpacks[id] = { ...emptyModpack(id), ...data.modpacks[id], id };
     if (!Array.isArray(data.modpacks[id].mods)) data.modpacks[id].mods = [];
     if (!Array.isArray(data.modpacks[id].files)) data.modpacks[id].files = [];
+    const notes = data.modpacks[id].notes;
+    if (!notes || typeof notes.text !== 'string') data.modpacks[id].notes = { text: '', updatedAt: null };
   }
   // Versiones anteriores de cada modpack, de la más reciente a la más antigua.
   data.history = data.history && typeof data.history === 'object' ? data.history : {};
@@ -207,6 +212,7 @@ function createStore(dataDir, { historyGroupMs = HISTORY_GROUP_MS } = {}) {
         fileCount: modpack.files.length,
         totalSize: [...modpack.mods, ...modpack.files].reduce((sum, m) => sum + m.size, 0),
         updatedAt: modpack.updatedAt,
+        notes: modpack.notes && modpack.notes.text ? modpack.notes : null,
         versionHash: versionHash(modpack),
       };
       if (withMods) {

@@ -126,6 +126,28 @@ function planSync(localMods, remoteMods, existingFiles, sizeOf = null) {
   return { toDelete, toDownload };
 }
 
+// Qué ha cambiado para el jugador en esta sincronización, por mod: nuevos,
+// actualizados (mismo mod, otro archivo) y quitados. En la primera
+// instalación no se cuenta nada: todo sería «nuevo». Lo que se vuelve a bajar
+// sin haber cambiado (reparar) tampoco cuenta.
+function describeChanges(previous, downloaded, deleted) {
+  const changes = { added: [], updated: [], removed: [] };
+  if (previous.length === 0) return changes;
+  const keyOf = (mod) => String(mod.modId || mod.filename).toLowerCase();
+  const nameOf = (mod) => mod.modId || mod.filename;
+  const before = new Map(previous.map((mod) => [keyOf(mod), mod]));
+  const downloadedKeys = new Set(downloaded.map(keyOf));
+  for (const mod of downloaded) {
+    const old = before.get(keyOf(mod));
+    if (!old) changes.added.push(nameOf(mod));
+    else if (old.sha1 !== mod.sha1) changes.updated.push(nameOf(mod));
+  }
+  for (const mod of deleted) {
+    if (!downloadedKeys.has(keyOf(mod))) changes.removed.push(nameOf(mod));
+  }
+  return changes;
+}
+
 async function runLimited(items, limit, worker) {
   const queue = [...items];
   let failure = null;
@@ -203,7 +225,7 @@ async function syncMods({ instanceDir, manifest, download, disabled = [], onProg
   const persist = (versionHash) =>
     saveMeta(instanceDir, {
       versionHash,
-      mods: [...synced.values()].map(({ filename, sha1, size }) => ({ filename, sha1, size })),
+      mods: [...synced.values()].map(({ filename, sha1, size, modId }) => ({ filename, sha1, size, modId: modId || null })),
       files: [...syncedFiles.values()].map(({ path: filePath, sha1 }) => ({ path: filePath, sha1 })),
     });
   persist(null);
@@ -248,6 +270,7 @@ async function syncMods({ instanceDir, manifest, download, disabled = [], onProg
 
   persist(manifest.versionHash);
   return {
+    changes: describeChanges(meta.mods, toDownload, toDelete),
     downloaded: toDownload.length,
     deleted: toDelete.length,
     files: filePlan.toDownload.length,
@@ -265,5 +288,6 @@ module.exports = {
   safeExtraPath,
   modKey,
   wantedMods,
+  describeChanges,
   META_FILE,
 };

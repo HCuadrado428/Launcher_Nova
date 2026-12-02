@@ -502,6 +502,14 @@ function renderModpacks() {
     }),
   );
 
+  const notes = modpack.notes && modpack.notes.text ? modpack.notes : null;
+  $('packNotes').hidden = !notes;
+  if (notes) {
+    const date = formatDate(notes.updatedAt);
+    $('packNotesTitle').textContent = date ? t('pack.notesOn', { date }) : t('pack.notes');
+    $('packNotesText').textContent = notes.text;
+  }
+
   const stateEl = $('packState');
   if (modpack.modCount === 0) {
     stateEl.dataset.status = '';
@@ -663,6 +671,18 @@ bridge.onGameClosed(({ code, crash, modpackId, playtime: updated }) => {
 });
 
 bridge.onGameLog(addLog);
+
+// Al actualizar el modpack se cuenta qué ha cambiado: un aviso con el resumen
+// y la lista en la consola.
+bridge.onModpackSynced(({ id, changes }) => {
+  if (!changes) return;
+  const { added, updated, removed } = changes;
+  if (added.length + updated.length + removed.length === 0) return;
+  toast(t('pack.syncedSummary', { added: added.length, updated: updated.length, removed: removed.length }));
+  for (const name of added) addLog({ modpackId: id, line: `+ ${name}` });
+  for (const name of updated) addLog({ modpackId: id, line: `~ ${name}` });
+  for (const name of removed) addLog({ modpackId: id, line: `- ${name}` });
+});
 
 // ---------- Personajes (modpack de admins) ----------
 

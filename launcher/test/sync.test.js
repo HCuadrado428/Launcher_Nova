@@ -93,6 +93,7 @@ test('instala, actualiza y limpia los mods siguiendo al panel', async () => {
   });
   const first = await sync(token, 'normal', dir);
   assert.equal(first.downloaded, 2);
+  assert.deepEqual(first.changes, { added: [], updated: [], removed: [] });
   assert.deepEqual(modsIn(dir), ['create.jar', 'jei.jar']);
   assert.ok(fs.readFileSync(path.join(dir, 'mods', 'create.jar')).equals(jar('create 1')));
   assert.equal(loadMeta(dir).versionHash, first.manifest.versionHash);
@@ -114,6 +115,7 @@ test('instala, actualiza y limpia los mods siguiendo al panel', async () => {
 
   const update = await sync(token, 'normal', dir);
   assert.deepEqual([update.downloaded, update.deleted], [2, 1]);
+  assert.deepEqual(update.changes, { added: ['farmers.jar'], updated: ['create.jar'], removed: ['jei.jar'] });
   assert.deepEqual(modsIn(dir), ['create.jar', 'farmers.jar', 'mi-minimapa.jar']);
   assert.ok(fs.readFileSync(path.join(dir, 'mods', 'create.jar')).equals(jar('create 2')));
   const last = update.progress.at(-1);
@@ -323,4 +325,18 @@ test('un archivo del manifiesto que sale de sus carpetas se rechaza', async () =
       bad,
     );
   }
+});
+
+test('los cambios se cuentan por mod aunque cambie el nombre del archivo', () => {
+  const { describeChanges } = require('../main/sync');
+  const before = [
+    { filename: 'create-0.5.jar', sha1: 'a'.repeat(40), modId: 'create' },
+    { filename: 'jei.jar', sha1: 'b'.repeat(40), modId: 'jei' },
+  ];
+  const changes = describeChanges(
+    before,
+    [{ filename: 'create-0.6.jar', sha1: 'c'.repeat(40), modId: 'create' }, { filename: 'sodium.jar', sha1: 'd'.repeat(40), modId: null }],
+    [before[0], before[1]],
+  );
+  assert.deepEqual(changes, { added: ['sodium.jar'], updated: ['create'], removed: ['jei'] });
 });
