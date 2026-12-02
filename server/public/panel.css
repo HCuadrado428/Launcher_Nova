@@ -568,7 +568,8 @@ input::placeholder {
   font-weight: 600;
   font-size: 0.88rem;
 }
-.news textarea {
+.news textarea,
+.notes-form textarea {
   font: inherit;
   font-size: 0.9rem;
   color: var(--text-main);
@@ -1048,4 +1049,14 @@ body.is-busy .panel button {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Notas de la versión de cada modpack. */
+.notes-form {
+  display: grid;
+  gap: 0.5rem;
+}
+.notes-form textarea {
+  width: 100%;
+  box-sizing: border-box;
 }

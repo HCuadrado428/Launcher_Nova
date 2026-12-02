@@ -109,7 +109,10 @@ function wantedMods(manifestMods, disabled = []) {
 // Decide qué hay que borrar y qué hay que bajar. Solo se tocan los archivos
 // que puso el launcher (los que constan en el meta local): si el jugador ha
 // metido a mano un mod suyo en la carpeta, se respeta.
-function planSync(localMods, remoteMods, existingFiles) {
+// sizeOf(filename): tamaño en disco (o null). Un mod que no mide lo que dice
+// el modpack (descarga cortada, archivo dañado) se vuelve a bajar, sin
+// esperar a que el jugador pulse Reparar.
+function planSync(localMods, remoteMods, existingFiles, sizeOf = null) {
   const remoteByName = new Map(remoteMods.map((m) => [m.filename.toLowerCase(), m]));
   const localByName = new Map(localMods.map((m) => [m.filename.toLowerCase(), m]));
   const existing = new Set([...existingFiles].map((f) => f.toLowerCase()));
@@ -117,9 +120,32 @@ function planSync(localMods, remoteMods, existingFiles) {
   const toDelete = localMods.filter((m) => !remoteByName.has(m.filename.toLowerCase()));
   const toDownload = remoteMods.filter((m) => {
     const local = localByName.get(m.filename.toLowerCase());
-    return !local || local.sha1 !== m.sha1 || !existing.has(m.filename.toLowerCase());
+    if (!local || local.sha1 !== m.sha1 || !existing.has(m.filename.toLowerCase())) return true;
+    return Boolean(sizeOf && m.size > 0 && sizeOf(m.filename) !== m.size);
   });
   return { toDelete, toDownload };
+}
+
+// Qué ha cambiado para el jugador en esta sincronización, por mod: nuevos,
+// actualizados (mismo mod, otro archivo) y quitados. En la primera
+// instalación no se cuenta nada: todo sería «nuevo». Lo que se vuelve a bajar
+// sin haber cambiado (reparar) tampoco cuenta.
+function describeChanges(previous, downloaded, deleted) {
+  const changes = { added: [], updated: [], removed: [] };
+  if (previous.length === 0) return changes;
+  const keyOf = (mod) => String(mod.modId || mod.filename).toLowerCase();
+  const nameOf = (mod) => mod.modId || mod.filename;
+  const before = new Map(previous.map((mod) => [keyOf(mod), mod]));
+  const downloadedKeys = new Set(downloaded.map(keyOf));
+  for (const mod of downloaded) {
+    const old = before.get(keyOf(mod));
+    if (!old) changes.added.push(nameOf(mod));
+    else if (old.sha1 !== mod.sha1) changes.updated.push(nameOf(mod));
+  }
+  for (const mod of deleted) {
+    if (!downloadedKeys.has(keyOf(mod))) changes.removed.push(nameOf(mod));
+  }
+  return changes;
 }
 
 async function runLimited(items, limit, worker) {
@@ -160,7 +186,14 @@ async function syncMods({ instanceDir, manifest, download, disabled = [], onProg
 
   const remoteMods = wantedMods(manifest.mods, disabled);
   const meta = loadMeta(instanceDir);
-  const { toDelete, toDownload } = planSync(meta.mods, remoteMods, fs.readdirSync(modsDir));
+  const sizeOf = (filename) => {
+    try {
+      return fs.statSync(path.join(modsDir, filename)).size;
+    } catch {
+      return null;
+    }
+  };
+  const { toDelete, toDownload } = planSync(meta.mods, remoteMods, fs.readdirSync(modsDir), sizeOf);
 
   // Archivos sueltos (config, recursos, shaders).
   const currentSha1 = async (filePath) => {
@@ -192,7 +225,7 @@ async function syncMods({ instanceDir, manifest, download, disabled = [], onProg
   const persist = (versionHash) =>
     saveMeta(instanceDir, {
       versionHash,
-      mods: [...synced.values()].map(({ filename, sha1, size }) => ({ filename, sha1, size })),
+      mods: [...synced.values()].map(({ filename, sha1, size, modId }) => ({ filename, sha1, size, modId: modId || null })),
       files: [...syncedFiles.values()].map(({ path: filePath, sha1 }) => ({ path: filePath, sha1 })),
     });
   persist(null);
@@ -237,6 +270,7 @@ async function syncMods({ instanceDir, manifest, download, disabled = [], onProg
 
   persist(manifest.versionHash);
   return {
+    changes: describeChanges(meta.mods, toDownload, toDelete),
     downloaded: toDownload.length,
     deleted: toDelete.length,
     files: filePlan.toDownload.length,
@@ -254,5 +288,6 @@ module.exports = {
   safeExtraPath,
   modKey,
   wantedMods,
+  describeChanges,
   META_FILE,
 };

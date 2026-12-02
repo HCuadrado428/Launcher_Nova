@@ -56,7 +56,39 @@ function parseCrashReport(text) {
       if (suspects.length === 3) break;
     }
   }
+  // Fabric no tiene «Suspected Mods»: lista los mixins que hay en la traza
+  // con el mod del que vienen («(from mod sodium)»).
+  if (suspects.length === 0) {
+    const mixins = /Mixins in Stacktrace:([\s\S]*?)(?:\r?\n\r?\n|$)/.exec(text);
+    if (mixins) {
+      for (const match of mixins[1].matchAll(/\(from mod ([\w.-]+)\)/g)) {
+        if (!NOT_A_FABRIC_SUSPECT.has(match[1]) && !suspects.includes(match[1])) suspects.push(match[1]);
+        if (suspects.length === 3) break;
+      }
+    }
+  }
   return { description, exception, suspects };
+}
+
+// Mods de Fabric que aparecen en casi cualquier fallo y no suelen ser el culpable.
+const NOT_A_FABRIC_SUSPECT = new Set(['minecraft', 'java', 'fabricloader', 'mixinextras']);
+
+// Fallos de Fabric que no dejan informe (el juego ni llega a abrirse): el
+// cargador lo escribe en la consola. Devuelve { description, suspects } o null.
+function parseFabricLog(lines) {
+  const text = lines.join('\n');
+  const incompatible = /Incompatible mods? found!|Incompatible mod set!/.exec(text);
+  const mixin = /Mixin apply for mod ([\w.-]+) failed/.exec(text);
+  if (!incompatible && !mixin) return null;
+  const suspects = [];
+  if (incompatible) {
+    for (const match of text.slice(incompatible.index).matchAll(/[Mm]od '([^'\n]{1,60})' \(([\w.-]+)\)/g)) {
+      if (!NOT_A_FABRIC_SUSPECT.has(match[2]) && !suspects.includes(match[1])) suspects.push(match[1]);
+      if (suspects.length === 3) break;
+    }
+  }
+  if (mixin && !suspects.includes(mixin[1])) suspects.push(mixin[1]);
+  return { description: (incompatible || mixin)[0], suspects: suspects.slice(0, 3) };
 }
 
 // Resumen del cierre: busca un informe creado desde que se abrió el juego.
@@ -72,8 +104,12 @@ function analyzeCrash({ instanceDir, since, logLines = [] }) {
       // Informe ilegible: se sigue sin detalles.
     }
   }
+  if (!parsed.description && parsed.suspects.length === 0) {
+    const fabric = parseFabricLog(logLines);
+    if (fabric) parsed = { ...parsed, ...fabric };
+  }
   const outOfMemory = /OutOfMemoryError/.test(text) || logLines.some((line) => line.includes('OutOfMemoryError'));
   return { ...parsed, outOfMemory, hasReport: Boolean(reportFile) };
 }
 
-module.exports = { analyzeCrash, parseCrashReport, newestFile };
+module.exports = { analyzeCrash, parseCrashReport, parseFabricLog, newestFile };

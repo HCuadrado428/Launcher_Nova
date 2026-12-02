@@ -1,13 +1,21 @@
 name: Compilar mod
 
-# Compila el mod del menú (carpeta mod/) y cuelga el .jar en el Release de la
-# versión actual del launcher, junto al instalador. No tiene Release propio
-# para que la actualización automática del launcher no se confunda.
+# Compila el mod del menú, en su versión de Forge (carpeta mod/) y de Fabric
+# (carpeta mod-fabric/), y cuelga los .jar en el Release de la versión actual
+# del launcher, junto al instalador. No tiene Release propio para que la
+# actualización automática del launcher no se confunda. En un pull request
+# solo se compila, para ver que no está roto.
 on:
   push:
     branches: [main]
     paths:
       - mod/**
+      - mod-fabric/**
+      - .github/workflows/mod.yml
+  pull_request:
+    paths:
+      - mod/**
+      - mod-fabric/**
       - .github/workflows/mod.yml
   workflow_dispatch:
 
@@ -17,6 +25,14 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: mod
+            jar: novamenu-*.jar
+          - dir: mod-fabric
+            jar: novamenu-fabric-*.jar
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -27,14 +43,15 @@ jobs:
         with:
           gradle-version: '8.8'
       - name: Compilar
-        working-directory: mod
+        working-directory: ${{ matrix.dir }}
         run: gradle build --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: novamenu
-          path: mod/build/libs/*.jar
+          name: ${{ matrix.dir }}
+          path: ${{ matrix.dir }}/build/libs/${{ matrix.jar }}
           if-no-files-found: error
       - name: Subir el .jar al Release del launcher
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -42,4 +59,8 @@ jobs:
           gh release view "$version" >/dev/null 2>&1 \
             || gh release create "$version" --target "$GITHUB_SHA" --title "Nova Launcher $version" --notes "Descarga el archivo .exe para instalar el launcher. Code signing policy: https://github.com/HCuadrado428/Launcher_Nova#code-signing-policy" \
             || gh release view "$version" >/dev/null
-          gh release upload "$version" mod/build/libs/novamenu-*.jar --clobber
+          # Sin los -sources ni -dev: solo el .jar que va al modpack.
+          for jar in ${{ matrix.dir }}/build/libs/${{ matrix.jar }}; do
+            case "$jar" in *-sources.jar|*-dev.jar) continue ;; esac
+            gh release upload "$version" "$jar" --clobber
+          done

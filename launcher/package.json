@@ -1,6 +1,6 @@
 {
   "name": "nova-launcher",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Nova Launcher — el launcher del SMP NOVA 2: inicia sesión, se baja el modpack y entra",
   "author": "HCuadrado428",
   "private": true,
@@ -21,7 +21,7 @@
     "yazl": "^3.3.1"
   },
   "devDependencies": {
-    "electron": "^43.1.0",
+    "electron": "^45.6.0",
     "electron-builder": "^26.15.3"
   },
   "build": {
@@ -60,7 +60,8 @@
     "@xmcl/forge-site-parser": "2.0.9",
     "@xmcl/task": "4.1.1",
     "@xmcl/unzip": "2.1.2",
-    "@xmcl/core": "2.15.1"
+    "@xmcl/core": "2.15.1",
+    "undici": "^7.30.2"
   },
   "license": "MIT"
 }

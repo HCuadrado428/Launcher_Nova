@@ -6,20 +6,19 @@ const {
   shell,
   Menu,
   screen,
-  protocol,
-  nativeImage,
-  clipboard,
   Notification,
+  Tray,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { autoUpdater } = require('electron-updater');
 const { Auth } = require('msmc');
+const { backendUrl, microsoftTokens, refreshMicrosoft, backendLogin, withSession } = require('./main/session');
 
 const { loadConfig, saveConfig } = require('./main/config');
 const { GAME_ROOT, RUNTIME_DIR, instanceDir } = require('./main/paths');
-const { DEFAULT_BACKEND_URL, SERVER_ADDRESS, WEB_URL } = require('./main/constants');
+const { SERVER_ADDRESS, WEB_URL } = require('./main/constants');
 const api = require('./main/api');
 const { syncMods, loadMeta, saveMeta, safeModFilename, modKey, META_FILE } = require('./main/sync');
 const { ensureForge, installVanilla, installLibraries } = require('./main/forge');
@@ -38,7 +37,8 @@ const {
 const { prepareSeat } = require('./main/seat');
 const { dueAlert } = require('./main/events');
 const curseforge = require('./main/curseforge');
-const { listScreenshots, shotPath, screenshotsDir, addPlaytime } = require('./main/screenshots');
+const { addPlaytime } = require('./main/screenshots');
+const { registerShotProtocol } = require('./main/shots-ipc');
 const modrinth = require('./main/modrinth');
 const importer = require('./main/importer');
 const { writeLogsZip, collectLogFiles } = require('./main/logs');
@@ -47,8 +47,6 @@ const i18n = require('./i18n');
 const { t } = i18n;
 
 const ICON_PATH = path.join(__dirname, 'build', 'icon.png');
-// El token de Minecraft dura 24 h; pasado este tiempo se renueva antes de jugar.
-const MS_TOKEN_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 let mainWindow = null;
 // Juegos abiertos, por modpack: { child, startedAt, log, memoryGb, stoppedByUser,
@@ -75,9 +73,6 @@ function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
-function backendUrl() {
-  return api.cleanBaseUrl(loadConfig().backendUrl || DEFAULT_BACKEND_URL);
-}
 
 // Colores de la interfaz que puede elegir el jugador (el primero es el de serie).
 const THEMES = ['emerald', 'end', 'nether', 'ocean', 'gold'];
@@ -121,62 +116,6 @@ function publicAccount(account) {
 // ============================================================================
 // SESIÓN
 // ============================================================================
-
-async function microsoftTokens(xbox) {
-  const minecraft = await xbox.getMinecraft();
-  return { mclcAuth: minecraft.mclc(), msRefreshToken: xbox.save(), msTokenAt: Date.now() };
-}
-
-// Renueva el token de Minecraft con el refresh token guardado, sin volver a
-// abrir la ventana de Microsoft.
-async function refreshMicrosoft(account, { force = false } = {}) {
-  if (account.type !== 'microsoft') return account;
-  if (!force && Date.now() - (account.msTokenAt || 0) < MS_TOKEN_MAX_AGE_MS) return account;
-  if (!account.msRefreshToken) throw new Error(t('err.msExpired'));
-  let tokens;
-  try {
-    tokens = await microsoftTokens(await new Auth('select_account').refresh(account.msRefreshToken));
-  } catch (err) {
-    console.warn('[AVISO] No se pudo renovar la sesión de Microsoft:', err);
-    throw new Error(t('err.msExpired'), { cause: err });
-  }
-  const updated = { ...account, ...tokens, username: tokens.mclcAuth.name };
-  saveConfig({ account: updated });
-  return updated;
-}
-
-// Abre sesión en el backend con la cuenta guardada y la deja en la config.
-async function backendLogin(account) {
-  let result;
-  if (account.type === 'microsoft') {
-    result = await api.loginMicrosoft(backendUrl(), account.mclcAuth.access_token);
-  } else {
-    result = await api.loginOffline(backendUrl(), account.username);
-  }
-  const updated = { ...account, sessionToken: result.token, player: result.player };
-  saveConfig({ account: updated });
-  return updated;
-}
-
-// Ejecuta una llamada autenticada al backend. Si la sesión ha caducado (401)
-// se vuelve a abrir sola una vez, renovando antes el token de Microsoft.
-async function withSession(call) {
-  let account = loadConfig().account;
-  if (!account) throw new Error(t('err.notLogged'));
-  if (!account.sessionToken) account = await backendLogin(await refreshMicrosoft(account));
-  try {
-    return await call(account.sessionToken);
-  } catch (err) {
-    if (err.status !== 401) throw err;
-    try {
-      account = await backendLogin(await refreshMicrosoft(account));
-    } catch (loginErr) {
-      if (loginErr.status === 401) account = await backendLogin(await refreshMicrosoft(account, { force: true }));
-      else throw loginErr;
-    }
-    return call(account.sessionToken);
-  }
-}
 
 ipcMain.handle('login-microsoft', async () => {
   let tokens;
@@ -556,8 +495,12 @@ ipcMain.handle('search-mods', async (event, { modpackId, query, source }) => {
   }));
 });
 
-ipcMain.handle('install-mod', async (event, { modpackId, projectId, title }) => {
-  const id = String(modpackId);
+ipcMain.handle('install-mod', (event, { modpackId, projectId, title }) =>
+  installOwnMod(String(modpackId), projectId, title),
+);
+
+// Instala (o pone al día) un mod propio de Modrinth o de CurseForge.
+async function installOwnMod(id, projectId, title) {
   if (busy || packInUse(id)) throw new Error(t('mods.closeFirst'));
   const manifest = await fetchManifest(id);
   if (curseforge.isCurseforgeId(projectId)) {
@@ -585,6 +528,46 @@ ipcMain.handle('install-mod', async (event, { modpackId, projectId, title }) => 
     manifestMods: manifest.mods,
     instanceDir: instanceDir(id),
   });
+}
+
+// Qué mods propios (instalados desde Modrinth o CurseForge) tienen una
+// versión más nueva, o ya no tienen ninguna para la versión del modpack:
+// { [archivo]: 'ok' | 'update' | 'incompatible' }. Sin conexión, {}.
+ipcMain.handle('check-own-updates', async (event, modpackId) => {
+  const id = String(modpackId);
+  const dir = instanceDir(id);
+  let manifest;
+  try {
+    manifest = await fetchManifest(id);
+  } catch {
+    return {};
+  }
+  const out = {};
+  try {
+    Object.assign(out, await modrinth.checkUpdates({ instanceDir: dir, mcVersion: manifest.mcVersion, loader: manifest.loader }));
+  } catch (err) {
+    console.warn('[AVISO] No se pudo comprobar Modrinth:', err.message);
+  }
+  for (const [filename, entry] of Object.entries(modrinth.loadRegistry(dir))) {
+    if (!entry || !curseforge.isCurseforgeId(entry.projectId) || !safeModFilename(filename)) continue;
+    const file = path.join(dir, 'mods', filename);
+    if (!fs.existsSync(file)) continue;
+    const modId = entry.projectId.slice(curseforge.PREFIX.length);
+    try {
+      const latest = await withSession((token) => api.curseforgeFile(backendUrl(), token, modId, manifest.mcVersion, manifest.loader));
+      out[filename] = latest.sha1 && latest.sha1 !== (await modrinth.sha1File(file)) ? 'update' : 'ok';
+    } catch (err) {
+      if (err.status === 404) out[filename] = 'incompatible';
+    }
+  }
+  return out;
+});
+
+ipcMain.handle('update-own-mod', (event, { modpackId, filename }) => {
+  const id = String(modpackId);
+  const entry = modrinth.loadRegistry(instanceDir(id))[String(filename)];
+  if (!entry || !entry.projectId) throw new Error(t('err.notYourMod'));
+  return installOwnMod(id, entry.projectId, entry.title);
 });
 
 // ============================================================================
@@ -608,7 +591,7 @@ ipcMain.handle('import-sources', (event, modpackId) => {
   const found = importer.findInstances();
   // El otro modpack del propio launcher también vale como origen (p. ej.
   // llevar los ajustes del normal al de admins).
-  for (const other of ['normal', 'admin']) {
+  for (const other of ['normal', 'admin', 'nova3']) {
     const dir = importer.resolveGameDir(instanceDir(other));
     if (dir) found.push({ launcher: 'Nova Launcher', name: other, path: dir });
   }
@@ -638,69 +621,6 @@ ipcMain.handle('import-run', async (event, { modpackId, from, categories }) => {
 });
 
 // ============================================================================
-// CAPTURAS DE PANTALLA
-// ============================================================================
-
-// Las miniaturas se sirven a la ventana por un protocolo propio
-// (nova-shot://thumb/<modpack>/<archivo>): la ventana no puede leer el disco,
-// y así tampoco puede pedir nada que no sea una captura.
-protocol.registerSchemesAsPrivileged([{ scheme: 'nova-shot', privileges: { standard: true, secure: true } }]);
-
-const THUMB_WIDTH = 480;
-const thumbCache = new Map();
-
-function thumbnail(file) {
-  const key = `${file}:${fs.statSync(file).mtimeMs}`;
-  if (!thumbCache.has(key)) {
-    const image = nativeImage.createFromPath(file);
-    if (image.isEmpty()) return null;
-    const { width } = image.getSize();
-    const small = width > THUMB_WIDTH ? image.resize({ width: THUMB_WIDTH, quality: 'good' }) : image;
-    if (thumbCache.size > 300) thumbCache.clear();
-    thumbCache.set(key, small.toJPEG(82));
-  }
-  return thumbCache.get(key);
-}
-
-function registerShotProtocol() {
-  protocol.handle('nova-shot', (request) => {
-    try {
-      const url = new URL(request.url);
-      const [modpackId, name] = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-      const file = url.hostname === 'thumb' ? shotPath(instanceDir(modpackId), name) : null;
-      const jpeg = file ? thumbnail(file) : null;
-      if (!jpeg) return new Response(null, { status: 404 });
-      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' } });
-    } catch {
-      return new Response(null, { status: 404 });
-    }
-  });
-}
-
-function shotOrThrow(modpackId, name) {
-  const file = shotPath(instanceDir(String(modpackId)), name);
-  if (!file) throw new Error(t('err.shotGone'));
-  return file;
-}
-
-ipcMain.handle('list-screenshots', (event, modpackId) => listScreenshots(instanceDir(String(modpackId))));
-ipcMain.handle('open-screenshot', (event, { modpackId, name }) => shell.openPath(shotOrThrow(modpackId, name)));
-ipcMain.handle('copy-screenshot', (event, { modpackId, name }) => {
-  clipboard.writeImage(nativeImage.createFromPath(shotOrThrow(modpackId, name)));
-  return true;
-});
-// Borrar manda la captura a la papelera: se puede recuperar.
-ipcMain.handle('delete-screenshot', async (event, { modpackId, name }) => {
-  await shell.trashItem(shotOrThrow(modpackId, name));
-  return true;
-});
-ipcMain.handle('open-screenshots-folder', (event, modpackId) => {
-  const dir = screenshotsDir(instanceDir(String(modpackId)));
-  fs.mkdirSync(dir, { recursive: true });
-  return shell.openPath(dir);
-});
-
-// ============================================================================
 // JUGAR
 // ============================================================================
 
@@ -723,6 +643,7 @@ async function play(modpackId) {
   progress(2, t('prog.javaReady'));
   const java = await ensureJava({
     runtimeDir: RUNTIME_DIR,
+    gameRoot: GAME_ROOT,
     mcVersion: manifest.mcVersion,
     customPath: cfg.javaPath,
     onProgress: (p) => progress(2, p.label, p.percent),
@@ -836,6 +757,7 @@ async function play(modpackId) {
         const playtime = addPlaytime(loadConfig().playtime, modpackId, game.startedAt, Date.now());
         saveConfig({ playtime });
         send('game-closed', { code, crash, modpackId, playtime });
+        afterGameClosed(Boolean(crash));
       },
     },
   );
@@ -905,6 +827,7 @@ async function playSecond(nick) {
   prepareSeat(mainDir, dir);
   const log = (line) => {
     first.log.push(line);
+    if (first.log.length > MAX_GAME_LOG_LINES) first.log.splice(0, first.log.length - MAX_GAME_LOG_LINES);
     send('game-log', { modpackId: pack, line });
   };
   if (character.model && !selectModel(dir, character.model)) log(t('char.modelMissing', { model: character.model }));
@@ -942,6 +865,7 @@ async function playSecond(nick) {
         const crash = failed ? analyzeCrash({ instanceDir: dir, since: game.startedAt - 5000, logLines: game.log }) : null;
         if (failed) reportCrash(crash);
         send('game-closed', { code, crash, modpackId: seat });
+        afterGameClosed(Boolean(crash));
       },
     },
   );
@@ -1033,7 +957,9 @@ ipcMain.handle('reset-config', (event, modpackId) => {
 });
 
 ipcMain.handle('repair', (event, modpackId) => {
-  fs.rmSync(path.join(instanceDir(String(modpackId)), META_FILE), { force: true });
+  const id = String(modpackId);
+  if (busy || packInUse(id)) throw new Error(t('play.closeFirst'));
+  fs.rmSync(path.join(instanceDir(id), META_FILE), { force: true });
   return true;
 });
 
@@ -1174,12 +1100,7 @@ function checkEventAlert() {
     body: t('event.alertBody'),
     icon: ICON_PATH,
   });
-  notification.on('click', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  });
+  notification.on('click', showWindow);
   notification.show();
 }
 
@@ -1224,18 +1145,77 @@ function createWindow() {
     return { action: 'deny' };
   });
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
+  // Con un juego abierto, cerrar la ventana la esconde en la bandeja: así se
+  // sigue contando el tiempo jugado y se avisa si el juego se cierra por error.
+  mainWindow.on('close', (event) => {
+    if (quitting || games.size === 0) return;
+    event.preventDefault();
+    hideToTray();
+  });
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
+// ---------- Bandeja (launcher escondido con el juego abierto) ----------
+
+let tray = null;
+let quitting = false;
+
+function showWindow() {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+}
+
+function hideToTray() {
+  if (!mainWindow) return;
+  mainWindow.hide();
+  if (!tray) {
+    tray = new Tray(ICON_PATH);
+    tray.setToolTip(t('tray.tooltip'));
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: t('tray.open'), click: showWindow },
+        {
+          label: t('tray.quit'),
+          click: () => {
+            quitting = true;
+            app.quit();
+          },
+        },
+      ]),
+    );
+    tray.on('click', showWindow);
+    if (Notification.isSupported()) {
+      new Notification({ title: t('tray.hiddenTitle'), body: t('tray.hiddenBody'), icon: ICON_PATH }).show();
+    }
+  }
+}
+
+// Al cerrarse un juego con la ventana escondida: si ha sido por un error se
+// vuelve a enseñar (con el aviso); si no queda ninguno abierto, el launcher se
+// cierra, que es lo que el jugador pidió al cerrar la ventana.
+function afterGameClosed(failed) {
+  if (!tray) return;
+  if (failed) showWindow();
+  else if (games.size === 0) {
+    quitting = true;
+    app.quit();
+  }
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+  app.on('second-instance', () => showWindow());
+  app.on('before-quit', () => {
+    quitting = true;
   });
   app.whenReady().then(() => {
     // Idioma guardado o, la primera vez, el del sistema.

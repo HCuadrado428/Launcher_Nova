@@ -14,6 +14,7 @@ const { EXTRA_ROOTS, cleanExtraPath, extractExtras, ExtrasError } = require('./e
 const MAX_MOD_SIZE = 300 * 1024 * 1024; // por .jar
 const MAX_FILES_PER_UPLOAD = 300;
 const MAX_NEWS_LENGTH = 1500;
+const MAX_NOTES_LENGTH = 600;
 const MAX_MOD_LABEL = 40;
 const MAX_PHRASES = 60;
 const MAX_PHRASE_LENGTH = 70;
@@ -218,7 +219,8 @@ function createApp(options) {
     };
   }
 
-  const loaderName = (modpack) => (modpack.loader === 'fabric' ? 'Fabric' : 'Forge');
+  const LOADER_NAMES = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', quilt: 'Quilt' };
+  const loaderName = (modpack) => LOADER_NAMES[modpack.loader] || 'Forge';
 
   function accessibleModpack(req) {
     const modpack = store.getModpack(req.params.id);
@@ -345,6 +347,7 @@ function createApp(options) {
         ...new Set(
           raw
             .filter((name) => typeof name === 'string')
+            // biome-ignore lint/suspicious/noControlCharactersInRegex: se quitan a propósito
             .map((name) => name.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60))
             .filter(Boolean),
         ),
@@ -529,7 +532,7 @@ function createApp(options) {
           const pack = panelModpack(req);
           if (!force && loaders.length > 0 && !loaders.includes(pack.loader)) {
             const error = new Error(
-              `Parece un mod de ${loaders[0] === 'fabric' ? 'Fabric' : 'Forge'} y este modpack es de ${loaderName(pack)}.`,
+              `Parece un mod de ${LOADER_NAMES[loaders[0]] || loaders[0]} y este modpack es de ${loaderName(pack)}.`,
             );
             error.code = 'wrong-loader';
             throw error;
@@ -614,6 +617,11 @@ function createApp(options) {
       fields.name = name;
     }
     if (body.description !== undefined) fields.description = String(body.description).trim().slice(0, 200);
+    if (body.notes !== undefined) {
+      const text = String(body.notes).replace(/\r\n/g, '\n').trim();
+      if (text.length > MAX_NOTES_LENGTH) throw new HttpError(400, `Las notas no pueden pasar de ${MAX_NOTES_LENGTH} caracteres.`);
+      fields.notes = { text, updatedAt: text ? new Date().toISOString() : null };
+    }
     if (body.mcVersion !== undefined) {
       if (!VERSION_RE.test(String(body.mcVersion))) throw new HttpError(400, 'Versión de Minecraft no válida.');
       fields.mcVersion = String(body.mcVersion);
@@ -971,7 +979,7 @@ function createApp(options) {
     }),
   );
 
-  // biome-ignore lint/correctness/noUnusedVariables: Express reconoce el manejador de errores por sus 4 argumentos
+  // Express reconoce el manejador de errores por sus 4 argumentos (next incluido).
   app.use((err, req, res, next) => {
     const status = err.status || err.statusCode || 500;
     if (status >= 500) console.error('[ERROR]', err);

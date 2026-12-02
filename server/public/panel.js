@@ -528,6 +528,15 @@ function buildPack(section) {
     }
   });
 
+  section.querySelector('.notes-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const notes = new FormData(e.target).get('notes');
+    run(
+      () => api(`/api/panel/modpacks/${packId}`, { method: 'PATCH', body: { notes } }),
+      notes.trim() ? 'Notas guardadas.' : 'Notas quitadas.',
+    );
+  });
+
   section.querySelector('.version-form:not(.extras-form)').addEventListener('submit', (e) => {
     e.preventDefault();
     const form = new FormData(e.target);
@@ -626,6 +635,11 @@ function renderPack(section) {
   section.querySelector('.drop-sub').textContent = fabric
     ? 'o pulsa para elegirlos. Solo mods de Fabric. Un mod con el mismo nombre o identificador sustituye al anterior.'
     : 'o pulsa para elegirlos. Un mod con el mismo nombre de archivo sustituye al anterior.';
+
+  // Notas de la versión (sin pisar lo que se esté escribiendo).
+  const notesForm = section.querySelector('.notes-form');
+  if (!notesForm.contains(document.activeElement)) notesForm.elements.notes.value = modpack.notes ? modpack.notes.text : '';
+  notesForm.querySelector('.notes-date').textContent = modpack.notes ? `Guardadas el ${formatDate(modpack.notes.updatedAt)}` : '';
 
   // No pisar lo que se esté escribiendo en el formulario de versiones.
   const form = section.querySelector('.version-form:not(.extras-form)');

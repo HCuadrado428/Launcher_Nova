@@ -283,6 +283,23 @@ test('cambiar la versión de Forge valida el formato', async () => {
   assert.equal(ok.data.modpacks[0].loaderVersion, '47.4.0');
 });
 
+test('notas de la versión: las escribe el dueño y llegan a la lista de modpacks', async () => {
+  const { owner, player } = await login();
+  assert.equal((await api('/api/panel/modpacks/normal', { method: 'PATCH', token: player, body: { notes: 'x' } })).status, 401);
+  const long = await api('/api/panel/modpacks/normal', { method: 'PATCH', token: owner, body: { notes: 'x'.repeat(700) } });
+  assert.equal(long.status, 400);
+  const before = (await api('/api/modpacks', { token: player })).data.modpacks[0];
+  assert.equal(before.notes, null);
+  await api('/api/panel/modpacks/normal', { method: 'PATCH', token: owner, body: { notes: '  Nuevo: Create 0.6.\r\nQuitado: Botania.  ' } });
+  const after = (await api('/api/modpacks', { token: player })).data.modpacks[0];
+  assert.equal(after.notes.text, 'Nuevo: Create 0.6.\nQuitado: Botania.');
+  assert.ok(after.notes.updatedAt);
+  // Escribir las notas no cambia el modpack: no hay que volver a sincronizar.
+  assert.equal(after.versionHash, before.versionHash);
+  await api('/api/panel/modpacks/normal', { method: 'PATCH', token: owner, body: { notes: '' } });
+  assert.equal((await api('/api/modpacks', { token: player })).data.modpacks[0].notes, null);
+});
+
 test('otra versión del mismo mod sustituye a la anterior aunque cambie el nombre', async () => {
   const { owner, player } = await login();
   await api('/api/panel/modpacks/normal/mods', { method: 'DELETE', token: owner });

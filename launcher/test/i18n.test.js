@@ -25,11 +25,15 @@ test('todas las claves que usa el código existen', () => {
   for (const match of html.matchAll(/data-i18n-attr="([^"]+)"/g)) {
     for (const pair of match[1].split('|')) used.add(pair.split(':')[1]);
   }
-  const sources = ['renderer.js', 'main.js', ...fs.readdirSync(path.join(root, 'main')).map((f) => `main/${f}`)];
+  const sources = [
+    'main.js',
+    ...fs.readdirSync(path.join(root, 'renderer')).map((f) => `renderer/${f}`),
+    ...fs.readdirSync(path.join(root, 'main')).map((f) => `main/${f}`),
+  ];
   for (const file of sources) {
     const code = fs.readFileSync(path.join(root, file), 'utf8');
     // t('clave') y también 'clave' sueltas con forma de clave (p.ej. en ternarios).
-    for (const match of code.matchAll(/'((?:common|char|maint|mem|login|account|server|side|update|pack|stage|ban|help|nav|home|online|shots|theme|import|news|event|play|console|settings|mods|crash|logs|dialog|prog|warn|err)\.[\w.-]+)'/g)) {
+    for (const match of code.matchAll(/'((?:common|tray|char|maint|mem|login|account|server|side|update|pack|stage|ban|help|nav|home|online|shots|theme|import|news|event|play|console|settings|mods|crash|logs|dialog|prog|warn|err)\.[\w.-]+)'/g)) {
       used.add(match[1]);
     }
   }
