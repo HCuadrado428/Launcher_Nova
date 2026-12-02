@@ -6,9 +6,6 @@ const {
   shell,
   Menu,
   screen,
-  protocol,
-  nativeImage,
-  clipboard,
   Notification,
   Tray,
 } = require('electron');
@@ -17,10 +14,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { autoUpdater } = require('electron-updater');
 const { Auth } = require('msmc');
+const { backendUrl, microsoftTokens, refreshMicrosoft, backendLogin, withSession } = require('./main/session');
 
 const { loadConfig, saveConfig } = require('./main/config');
 const { GAME_ROOT, RUNTIME_DIR, instanceDir } = require('./main/paths');
-const { DEFAULT_BACKEND_URL, SERVER_ADDRESS, WEB_URL } = require('./main/constants');
+const { SERVER_ADDRESS, WEB_URL } = require('./main/constants');
 const api = require('./main/api');
 const { syncMods, loadMeta, saveMeta, safeModFilename, modKey, META_FILE } = require('./main/sync');
 const { ensureForge, installVanilla, installLibraries } = require('./main/forge');
@@ -39,7 +37,8 @@ const {
 const { prepareSeat } = require('./main/seat');
 const { dueAlert } = require('./main/events');
 const curseforge = require('./main/curseforge');
-const { listScreenshots, shotPath, screenshotsDir, addPlaytime } = require('./main/screenshots');
+const { addPlaytime } = require('./main/screenshots');
+const { registerShotProtocol } = require('./main/shots-ipc');
 const modrinth = require('./main/modrinth');
 const importer = require('./main/importer');
 const { writeLogsZip, collectLogFiles } = require('./main/logs');
@@ -48,8 +47,6 @@ const i18n = require('./i18n');
 const { t } = i18n;
 
 const ICON_PATH = path.join(__dirname, 'build', 'icon.png');
-// El token de Minecraft dura 24 h; pasado este tiempo se renueva antes de jugar.
-const MS_TOKEN_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 let mainWindow = null;
 // Juegos abiertos, por modpack: { child, startedAt, log, memoryGb, stoppedByUser,
@@ -76,9 +73,6 @@ function send(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
 
-function backendUrl() {
-  return api.cleanBaseUrl(loadConfig().backendUrl || DEFAULT_BACKEND_URL);
-}
 
 // Colores de la interfaz que puede elegir el jugador (el primero es el de serie).
 const THEMES = ['emerald', 'end', 'nether', 'ocean', 'gold'];
@@ -122,62 +116,6 @@ function publicAccount(account) {
 // ============================================================================
 // SESIÓN
 // ============================================================================
-
-async function microsoftTokens(xbox) {
-  const minecraft = await xbox.getMinecraft();
-  return { mclcAuth: minecraft.mclc(), msRefreshToken: xbox.save(), msTokenAt: Date.now() };
-}
-
-// Renueva el token de Minecraft con el refresh token guardado, sin volver a
-// abrir la ventana de Microsoft.
-async function refreshMicrosoft(account, { force = false } = {}) {
-  if (account.type !== 'microsoft') return account;
-  if (!force && Date.now() - (account.msTokenAt || 0) < MS_TOKEN_MAX_AGE_MS) return account;
-  if (!account.msRefreshToken) throw new Error(t('err.msExpired'));
-  let tokens;
-  try {
-    tokens = await microsoftTokens(await new Auth('select_account').refresh(account.msRefreshToken));
-  } catch (err) {
-    console.warn('[AVISO] No se pudo renovar la sesión de Microsoft:', err);
-    throw new Error(t('err.msExpired'), { cause: err });
-  }
-  const updated = { ...account, ...tokens, username: tokens.mclcAuth.name };
-  saveConfig({ account: updated });
-  return updated;
-}
-
-// Abre sesión en el backend con la cuenta guardada y la deja en la config.
-async function backendLogin(account) {
-  let result;
-  if (account.type === 'microsoft') {
-    result = await api.loginMicrosoft(backendUrl(), account.mclcAuth.access_token);
-  } else {
-    result = await api.loginOffline(backendUrl(), account.username);
-  }
-  const updated = { ...account, sessionToken: result.token, player: result.player };
-  saveConfig({ account: updated });
-  return updated;
-}
-
-// Ejecuta una llamada autenticada al backend. Si la sesión ha caducado (401)
-// se vuelve a abrir sola una vez, renovando antes el token de Microsoft.
-async function withSession(call) {
-  let account = loadConfig().account;
-  if (!account) throw new Error(t('err.notLogged'));
-  if (!account.sessionToken) account = await backendLogin(await refreshMicrosoft(account));
-  try {
-    return await call(account.sessionToken);
-  } catch (err) {
-    if (err.status !== 401) throw err;
-    try {
-      account = await backendLogin(await refreshMicrosoft(account));
-    } catch (loginErr) {
-      if (loginErr.status === 401) account = await backendLogin(await refreshMicrosoft(account, { force: true }));
-      else throw loginErr;
-    }
-    return call(account.sessionToken);
-  }
-}
 
 ipcMain.handle('login-microsoft', async () => {
   let tokens;
@@ -680,69 +618,6 @@ ipcMain.handle('import-run', async (event, { modpackId, from, categories }) => {
     if (err.message === 'missing-source' || err.message === 'same-folder') throw new Error(t('err.importSource'));
     throw err;
   }
-});
-
-// ============================================================================
-// CAPTURAS DE PANTALLA
-// ============================================================================
-
-// Las miniaturas se sirven a la ventana por un protocolo propio
-// (nova-shot://thumb/<modpack>/<archivo>): la ventana no puede leer el disco,
-// y así tampoco puede pedir nada que no sea una captura.
-protocol.registerSchemesAsPrivileged([{ scheme: 'nova-shot', privileges: { standard: true, secure: true } }]);
-
-const THUMB_WIDTH = 480;
-const thumbCache = new Map();
-
-function thumbnail(file) {
-  const key = `${file}:${fs.statSync(file).mtimeMs}`;
-  if (!thumbCache.has(key)) {
-    const image = nativeImage.createFromPath(file);
-    if (image.isEmpty()) return null;
-    const { width } = image.getSize();
-    const small = width > THUMB_WIDTH ? image.resize({ width: THUMB_WIDTH, quality: 'good' }) : image;
-    if (thumbCache.size > 300) thumbCache.clear();
-    thumbCache.set(key, small.toJPEG(82));
-  }
-  return thumbCache.get(key);
-}
-
-function registerShotProtocol() {
-  protocol.handle('nova-shot', (request) => {
-    try {
-      const url = new URL(request.url);
-      const [modpackId, name] = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-      const file = url.hostname === 'thumb' ? shotPath(instanceDir(modpackId), name) : null;
-      const jpeg = file ? thumbnail(file) : null;
-      if (!jpeg) return new Response(null, { status: 404 });
-      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' } });
-    } catch {
-      return new Response(null, { status: 404 });
-    }
-  });
-}
-
-function shotOrThrow(modpackId, name) {
-  const file = shotPath(instanceDir(String(modpackId)), name);
-  if (!file) throw new Error(t('err.shotGone'));
-  return file;
-}
-
-ipcMain.handle('list-screenshots', (event, modpackId) => listScreenshots(instanceDir(String(modpackId))));
-ipcMain.handle('open-screenshot', (event, { modpackId, name }) => shell.openPath(shotOrThrow(modpackId, name)));
-ipcMain.handle('copy-screenshot', (event, { modpackId, name }) => {
-  clipboard.writeImage(nativeImage.createFromPath(shotOrThrow(modpackId, name)));
-  return true;
-});
-// Borrar manda la captura a la papelera: se puede recuperar.
-ipcMain.handle('delete-screenshot', async (event, { modpackId, name }) => {
-  await shell.trashItem(shotOrThrow(modpackId, name));
-  return true;
-});
-ipcMain.handle('open-screenshots-folder', (event, modpackId) => {
-  const dir = screenshotsDir(instanceDir(String(modpackId)));
-  fs.mkdirSync(dir, { recursive: true });
-  return shell.openPath(dir);
 });
 
 // ============================================================================

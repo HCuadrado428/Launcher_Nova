@@ -8,8 +8,12 @@
 			"!**/dist"
 		]
 	},
-	"formatter": { "enabled": false },
-	"assist": { "enabled": false },
+	"formatter": {
+		"enabled": false
+	},
+	"assist": {
+		"enabled": false
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
@@ -25,5 +29,22 @@
 				"noTemplateCurlyInString": "off"
 			}
 		}
-	}
+	},
+	"overrides": [
+		{
+			"includes": [
+				"launcher/renderer/**"
+			],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noUnusedVariables": "off"
+					},
+					"style": {
+						"useConst": "off"
+					}
+				}
+			}
+		}
+	]
 }

@@ -25,7 +25,11 @@ test('todas las claves que usa el código existen', () => {
   for (const match of html.matchAll(/data-i18n-attr="([^"]+)"/g)) {
     for (const pair of match[1].split('|')) used.add(pair.split(':')[1]);
   }
-  const sources = ['renderer.js', 'main.js', ...fs.readdirSync(path.join(root, 'main')).map((f) => `main/${f}`)];
+  const sources = [
+    'main.js',
+    ...fs.readdirSync(path.join(root, 'renderer')).map((f) => `renderer/${f}`),
+    ...fs.readdirSync(path.join(root, 'main')).map((f) => `main/${f}`),
+  ];
   for (const file of sources) {
     const code = fs.readFileSync(path.join(root, file), 'utf8');
     // t('clave') y también 'clave' sueltas con forma de clave (p.ej. en ternarios).
