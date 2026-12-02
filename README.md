@@ -28,7 +28,7 @@ server/     Backend + panel web. Se despliega en Railway.
   - escribes las **novedades** y el **próximo evento** (con cuenta atrás) que ven todos al abrir el launcher;
   - ves la **lista de jugadores** que han abierto el launcher (nick, última vez, versión), haces admin a quien quieras con un botón y **suspendes** el acceso al launcher por un tiempo o sin fecha de fin;
   - escribes **frases del servidor**, que el launcher enseña al azar junto al título;
-  - descargas una **copia de seguridad** (un `.zip` con los mods y todos los datos) y la restauras si hace falta; con un Bucket conectado, además se hace sola cada día;
+  - descargas una **copia de seguridad** (un `.zip` con los mods y todos los datos) y la restauras si hace falta;
   - añades o quitas **nicks admin**.
 - En el **launcher**, cada vez que alguien pulsa Jugar se compara su carpeta con el modpack del panel y se baja solo lo que ha cambiado (y se borra lo que ya no está). Los mods que el jugador haya metido a mano no se tocan, y los opcionales que haya desactivado no se le vuelven a bajar. Todo eso se gestiona desde el botón **Mods** del launcher.
 - Una cuenta ve el modpack de admins solo si ha iniciado sesión **con Microsoft** y su cuenta está en la lista. El backend lo comprueba preguntando a los servidores de Minecraft, así que un nick offline con el mismo nombre no sirve. Quitar un nick de la lista le corta el acceso al momento.
@@ -53,8 +53,6 @@ server/     Backend + panel web. Se despliega en Railway.
 | `GOOGLE_CLIENT_ID` | El ID de cliente del paso siguiente. |
 | `OWNER_EMAIL` | Opcional. Por defecto `noovaasmp@gmail.com`. |
 | `CURSEFORGE_API_KEY` | Opcional. Clave de la API de CurseForge (se pide en [console.curseforge.com](https://console.curseforge.com/)). Con ella, el launcher deja buscar mods también en CurseForge; sin ella, solo en Modrinth. |
-
-6. Opcional, **copia automática diaria**: crea un **Bucket** en el proyecto y, en su pestaña **Credentials**, conecta sus variables (`BUCKET`, `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`) al servicio del backend. Cada día a las 3:00 UTC el backend guarda una copia en el Bucket y se queda con las 7 últimas (`BACKUP_HOUR_UTC` y `BACKUP_KEEP` lo cambian). Cada mod se sube una sola vez (`archivos/<sha1>`) y cada día solo los datos del panel (`copias/*.json`, pocos KB), así que casi no gasta. En el panel, «Copia de seguridad» las lista con «Descargar» (el mismo `.zip` que «Descargar copia») y «Restaurar», y tiene «Hacer una copia ahora». Si la pestaña Credentials dice que el Bucket usa direcciones *path-style*, añade `BUCKET_PATH_STYLE=true`.
 
 ### 2. Inicio de sesión con Google para el panel
 
