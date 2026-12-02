@@ -1217,19 +1217,37 @@ function renderAutoBackup(data) {
   runButton.hidden = false;
   runButton.disabled = data.running;
   runButton.textContent = data.running ? 'Haciendo la copia...' : 'Hacer una copia ahora';
-  const parts = [`Cada día a las ${localHour(data.hourUtc)} se sube una copia completa al Bucket y se guardan las ${data.keep} últimas.`];
+  const parts = [
+    `Cada día a las ${localHour(data.hourUtc)} se guarda una copia en el Bucket y se quedan las ${data.keep} últimas. Cada mod se sube una sola vez; luego, solo lo que cambia.`,
+  ];
+  if (data.last && data.last.uploaded !== undefined) {
+    parts.push(
+      data.last.uploaded > 0
+        ? `En la última se subieron ${data.last.uploaded} archivos nuevos (${formatSize(data.last.uploadedBytes)}).`
+        : 'En la última no hubo archivos nuevos que subir.',
+    );
+  }
   if (data.lastError && (!data.last || data.lastError.at > data.last.at)) {
     parts.push(`La última falló (${formatDate(data.lastError.at)}): ${data.lastError.message}`);
   }
   if (data.listError) parts.push(`No se pudo leer el Bucket: ${data.listError}`);
   else if (data.copies && data.copies.length === 0) parts.push('Todavía no hay ninguna.');
-  else parts.push('Para volver a una, descárgala y usa «Restaurar una copia...».');
+  else parts.push('«Restaurar» deja el panel como estaba ese día; lo que hayas cambiado después se pierde.');
   status.textContent = parts.join(' ');
 
   for (const copy of data.copies || []) {
     const li = document.createElement('li');
     const label = document.createElement('span');
-    label.textContent = `${formatDate(copy.at)} · ${formatSize(copy.size)}`;
+    label.textContent = copy.key.endsWith('.zip') ? `${formatDate(copy.at)} · ${formatSize(copy.size)}` : formatDate(copy.at);
+    const actions = document.createElement('span');
+    actions.className = 'autobackup-actions';
+    const restore = smallButton('Restaurar', 'btn btn-ban btn-small');
+    confirmButton(restore, () =>
+      run(async () => {
+        toast('Restaurando la copia. Puede tardar unos minutos...');
+        return api('/api/panel/autobackup/restore', { method: 'POST', body: { key: copy.key } });
+      }, 'Copia restaurada.'),
+    );
     const button = smallButton('Descargar');
     button.addEventListener('click', async () => {
       try {
@@ -1239,7 +1257,8 @@ function renderAutoBackup(data) {
         toast(err.message, 'error');
       }
     });
-    li.append(label, button);
+    actions.append(button, restore);
+    li.append(label, actions);
     list.append(li);
   }
 

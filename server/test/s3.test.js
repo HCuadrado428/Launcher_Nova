@@ -108,6 +108,13 @@ function fakeS3() {
         objects.set(key, body);
         return res.end();
       }
+      if (req.method === 'GET' && key) {
+        if (!objects.has(key)) {
+          res.statusCode = 404;
+          return res.end('<Error><Code>NoSuchKey</Code></Error>');
+        }
+        return res.end(objects.get(key));
+      }
       if (req.method === 'DELETE') {
         objects.delete(key);
         res.statusCode = 204;
@@ -139,6 +146,15 @@ test('sube, lista y borra contra un S3 en local', async () => {
     fs.writeFileSync(file, crypto.randomBytes(200 * 1024));
     assert.deepEqual(await s3.putFile('copias/a b.zip', file, 'application/zip'), { key: 'copias/a b.zip', size: 200 * 1024 });
     assert.deepEqual(objects.get('copias/a b.zip'), fs.readFileSync(file));
+
+    const copy = path.join(dir, 'b.zip');
+    await s3.download('copias/a b.zip', copy);
+    assert.deepEqual(fs.readFileSync(copy), fs.readFileSync(file));
+    await assert.rejects(s3.download('copias/no.zip', path.join(dir, 'c.zip')), /404 \(NoSuchKey\)/);
+    fs.writeFileSync(file, '{"ok":true}');
+    await s3.putFile('copias/d.json', file);
+    assert.equal(await s3.getText('copias/d.json'), '{"ok":true}');
+    await s3.remove('copias/d.json');
 
     const list = await s3.list('copias/');
     assert.deepEqual(list, [{ key: 'copias/a b.zip', size: 200 * 1024, lastModified: '2026-12-02T03:00:00.000Z' }]);

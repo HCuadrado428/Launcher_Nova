@@ -900,12 +900,64 @@ function createApp(options) {
     res.json(await autoBackupState());
   });
 
-  // Enlace de descarga de una copia del Bucket, válido cinco minutos.
+  // Descargar una copia del Bucket. Las .zip antiguas salen directamente del
+  // Bucket; las nuevas se rehacen aquí como .zip. Como con «Descargar copia»,
+  // el navegador navega a un enlace que vale dos minutos.
   app.post('/api/panel/autobackup/link', requireOwner, (req, res) => {
     if (!autoBackup) throw new HttpError(400, 'El servidor no tiene un Bucket conectado.');
     const key = req.body ? req.body.key : null;
     if (!autoBackup.isValidKey(key)) throw new HttpError(400, 'Esa copia no existe.');
-    res.json({ url: options.bucket.presignGet(key, { expires: 300, filename: key.slice(key.lastIndexOf('/') + 1) }) });
+    const name = key.slice(key.lastIndexOf('/') + 1).replace(/\.json$/, '.zip');
+    if (key.endsWith('.zip')) {
+      return res.json({ url: options.bucket.presignGet(key, { expires: 300, filename: name }) });
+    }
+    const token = signToken({ email: owner, key }, 'autobackup', '2m');
+    res.json({ url: `/api/panel/autobackup/download?t=${encodeURIComponent(token)}` });
+  });
+
+  app.get('/api/panel/autobackup/download', async (req, res) => {
+    let session;
+    try {
+      session = jwt.verify(String(req.query.t || ''), jwtSecret, { algorithms: ['HS256'], audience: 'autobackup' });
+    } catch {
+      throw new HttpError(401, 'El enlace de descarga ha caducado. Vuelve a pulsar «Descargar».');
+    }
+    if (session.email !== owner || !autoBackup || !autoBackup.isValidKey(session.key)) {
+      throw new HttpError(403, 'Esta cuenta no puede usar el panel.');
+    }
+    const zipPath = path.join(store.tmpDir, `${crypto.randomUUID()}.zip`);
+    try {
+      await autoBackup.buildZip(session.key, zipPath);
+    } catch (err) {
+      fs.rmSync(zipPath, { force: true });
+      throw new HttpError(502, `No se pudo preparar la copia: ${err.message}`);
+    }
+    const name = session.key.slice(session.key.lastIndexOf('/') + 1).replace(/\.json$/, '.zip');
+    res.setHeader('Cache-Control', 'no-store');
+    res.download(zipPath, name, () => fs.rmSync(zipPath, { force: true }));
+  });
+
+  // Restaurar una copia del Bucket sin pasar por el PC: lo mismo que
+  // «Restaurar una copia...» con ese .zip.
+  app.post('/api/panel/autobackup/restore', requireOwner, async (req, res) => {
+    if (!autoBackup) throw new HttpError(400, 'El servidor no tiene un Bucket conectado.');
+    const key = req.body ? req.body.key : null;
+    if (!autoBackup.isValidKey(key)) throw new HttpError(400, 'Esa copia no existe.');
+    const zipPath = path.join(store.tmpDir, `${crypto.randomUUID()}.zip`);
+    try {
+      try {
+        await autoBackup.buildZip(key, zipPath);
+      } catch (err) {
+        throw new HttpError(502, `No se pudo traer la copia del Bucket: ${err.message}`);
+      }
+      const result = await restoreBackup(store, zipPath);
+      res.json({ restored: result, ...panelState() });
+    } catch (err) {
+      if (err instanceof BackupError) throw new HttpError(400, err.message);
+      throw err;
+    } finally {
+      fs.rmSync(zipPath, { force: true });
+    }
   });
 
   // Invitación al Discord: el botón «Abrir Discord» de la ayuda del launcher.

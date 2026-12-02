@@ -797,6 +797,10 @@ input::placeholder {
   padding: 0;
   font-size: 0.9rem;
 }
+.autobackup-actions {
+  display: flex;
+  gap: 0.4rem;
+}
 .autobackup-list li {
   display: flex;
   justify-content: space-between;
