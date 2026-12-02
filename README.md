@@ -54,7 +54,7 @@ server/     Backend + panel web. Se despliega en Railway.
 | `OWNER_EMAIL` | Opcional. Por defecto `noovaasmp@gmail.com`. |
 | `CURSEFORGE_API_KEY` | Opcional. Clave de la API de CurseForge (se pide en [console.curseforge.com](https://console.curseforge.com/)). Con ella, el launcher deja buscar mods también en CurseForge; sin ella, solo en Modrinth. |
 
-6. Opcional, **copia automática diaria**: crea un **Bucket** en el proyecto y, en su pestaña **Credentials**, conecta sus variables (`BUCKET`, `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`) al servicio del backend. Cada día a las 3:00 UTC el backend sube al Bucket la misma copia `.zip` que «Descargar copia» y guarda las 14 últimas (`BACKUP_HOUR_UTC` y `BACKUP_KEEP` lo cambian). En el panel, «Copia de seguridad» las lista para descargarlas y tiene «Hacer una copia ahora». Si la pestaña Credentials dice que el Bucket usa direcciones *path-style*, añade `BUCKET_PATH_STYLE=true`.
+6. Opcional, **copia automática diaria**: crea un **Bucket** en el proyecto y, en su pestaña **Credentials**, conecta sus variables (`BUCKET`, `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`) al servicio del backend. Cada día a las 3:00 UTC el backend sube al Bucket la misma copia `.zip` que «Descargar copia» y guarda las 7 últimas (`BACKUP_HOUR_UTC` y `BACKUP_KEEP` lo cambian). En el panel, «Copia de seguridad» las lista para descargarlas y tiene «Hacer una copia ahora». Si la pestaña Credentials dice que el Bucket usa direcciones *path-style*, añade `BUCKET_PATH_STYLE=true`.
 
 ### 2. Inicio de sesión con Google para el panel
 

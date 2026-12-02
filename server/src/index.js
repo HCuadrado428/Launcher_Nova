@@ -21,7 +21,7 @@ const curseforgeKey = (process.env.CURSEFORGE_API_KEY || '').trim();
 // Opcional: Bucket de Railway para la copia automática diaria (ver README).
 const bucketConfig = bucketConfigFromEnv(process.env);
 const backupHour = Number.parseInt(process.env.BACKUP_HOUR_UTC || '3', 10);
-const backupKeep = Number.parseInt(process.env.BACKUP_KEEP || '14', 10);
+const backupKeep = Number.parseInt(process.env.BACKUP_KEEP || '7', 10);
 
 if (jwtSecret.length < 32) {
   console.error('Falta JWT_SECRET (mínimo 32 caracteres). Genera uno con: openssl rand -hex 32');
@@ -50,7 +50,7 @@ const app = createApp({
   bucket: bucketConfig ? createS3(bucketConfig) : null,
   autoBackup: {
     hourUtc: backupHour >= 0 && backupHour <= 23 ? backupHour : 3,
-    keep: backupKeep >= 1 && backupKeep <= 365 ? backupKeep : 14,
+    keep: backupKeep >= 1 && backupKeep <= 365 ? backupKeep : 7,
   },
 });
 
