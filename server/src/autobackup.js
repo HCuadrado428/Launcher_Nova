@@ -25,7 +25,7 @@ function msUntilHour(now, hourUtc) {
   return next - now;
 }
 
-function createAutoBackup({ store, s3, hourUtc = 3, keep = 14, withHistory = true, log = console, now = () => new Date() }) {
+function createAutoBackup({ store, s3, hourUtc = 3, keep = 7, withHistory = true, log = console, now = () => new Date() }) {
   const status = { running: false, last: null, lastError: null };
   let timer = null;
 
