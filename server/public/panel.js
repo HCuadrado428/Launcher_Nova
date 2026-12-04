@@ -768,33 +768,43 @@ function renderStats() {
   renderStorage();
   const stats = state.stats;
   if (!stats) return;
-  // Una barra por día. value(day): el número; words: [singular, plural].
-  const dayBars = (id, title, value, words) => {
-    const max = Math.max(1, ...stats.days.map(value));
-    const total = stats.days.reduce((sum, day) => sum + value(day), 0);
-    const days = document.getElementById(id);
-    days.setAttribute('aria-label', `${title}. Máximo: ${max}. Hoy: ${value(stats.days[stats.days.length - 1])}.`);
-    days.replaceChildren(
-      ...stats.days.map((day) => {
+  // Una barra por columna: { label, value, tip }. aria: texto para lectores de pantalla.
+  const columnBars = (id, columns, aria) => {
+    const max = Math.max(1, ...columns.map((c) => c.value));
+    const total = columns.reduce((sum, c) => sum + c.value, 0);
+    const box = document.getElementById(id);
+    box.setAttribute('aria-label', aria(max));
+    box.replaceChildren(
+      ...columns.map((c) => {
         const column = document.createElement('div');
         column.className = 'stats-day';
-        const [, month, date] = day.date.split('-');
-        column.title = `${date}/${month}: ${value(day)} ${value(day) === 1 ? words[0] : words[1]}`;
+        column.title = c.tip;
         const bar = document.createElement('span');
-        bar.style.height = `${Math.round((value(day) / max) * 100)}%`;
+        bar.style.height = `${Math.round((c.value / max) * 100)}%`;
         const count = document.createElement('small');
-        count.textContent = value(day) > 0 ? String(value(day)) : '';
+        count.textContent = c.value > 0 ? String(c.value) : '';
         const label = document.createElement('small');
-        label.textContent = date;
+        label.textContent = c.label;
         column.append(count, bar, label);
         return column;
       }),
     );
-    days.classList.toggle('is-empty', total === 0);
+    box.classList.toggle('is-empty', total === 0);
     return total;
   };
+  // Una barra por día. value(day): el número; words: [singular, plural].
+  const dayBars = (id, title, value, words) =>
+    columnBars(
+      id,
+      stats.days.map((day) => {
+        const [, month, date] = day.date.split('-');
+        return { label: date, value: value(day), tip: `${date}/${month}: ${value(day)} ${value(day) === 1 ? words[0] : words[1]}` };
+      }),
+      (max) => `${title}. Máximo: ${max}. Hoy: ${value(stats.days[stats.days.length - 1])}.`,
+    );
   dayBars('statsDays', 'Jugadores por día', (day) => day.players, ['jugador', 'jugadores']);
   const crashes = dayBars('statsCrashes', 'Cierres por error por día', (day) => day.crashes || 0, ['cierre', 'cierres']);
+  renderOnlineStats(columnBars, dayBars);
   const suspects = stats.suspects || [];
   document.getElementById('statsSuspects').textContent =
     crashes === 0
@@ -846,6 +856,53 @@ function renderStats() {
   document.getElementById('statsOptional').replaceChildren(
     ...(optional.length > 0 ? optional : [empty('Ningún mod está marcado como opcional.')]),
   );
+}
+
+// Gente conectada en el servidor de Minecraft. El backend guarda el máximo
+// de cada hora (en UTC); aquí se agrupa por días y por horas en la hora local
+// de quien mira el panel.
+function renderOnlineStats(columnBars, dayBars) {
+  const stats = state.stats;
+  const samples = stats.online || [];
+  const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const peaks = {};
+  const byHour = Array.from({ length: 24 }, () => ({ sum: 0, count: 0 }));
+  let best = null;
+  for (const sample of samples) {
+    const at = new Date(sample.at);
+    const day = localDate(at);
+    peaks[day] = Math.max(peaks[day] || 0, sample.players);
+    byHour[at.getHours()].sum += sample.players;
+    byHour[at.getHours()].count += 1;
+    if (!best || sample.players > best.players) best = { at, players: sample.players };
+  }
+  dayBars('statsOnline', 'Pico de gente conectada por día', (day) => peaks[day.date] || 0, ['jugador', 'jugadores']);
+  columnBars(
+    'statsHours',
+    byHour.map((h, hour) => {
+      const value = h.count > 0 ? Math.round((h.sum / h.count) * 10) / 10 : 0;
+      const label = String(hour).padStart(2, '0');
+      return { label, value, tip: `De ${label}:00 a ${label}:59: ${value} de media (${h.count} ${h.count === 1 ? 'día' : 'días'} con datos)` };
+    }),
+    (max) => `Media de gente conectada por hora del día. Máximo: ${max}.`,
+  );
+  const parts = [];
+  const last = stats.onlineLast;
+  if (last) {
+    const time = new Date(last.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+    parts.push(
+      last.players === null
+        ? `Última comprobación a las ${time}: el servidor no respondía.`
+        : `Última comprobación a las ${time}: ${last.players} ${last.players === 1 ? 'conectado' : 'conectados'}.`,
+    );
+  } else {
+    parts.push('Todavía no hay datos: el servidor se mira cada 5 minutos.');
+  }
+  if (best && best.players > 0) {
+    const when = best.at.toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    parts.push(`Récord de estos 30 días: ${best.players} el ${when.replace(',', ' a las')}.`);
+  }
+  document.getElementById('statsOnlineHint').textContent = parts.join(' ');
 }
 
 // ---------- Admins ----------

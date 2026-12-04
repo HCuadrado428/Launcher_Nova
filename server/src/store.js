@@ -23,6 +23,8 @@ const LAZY_SAVE_MS = 3000;
 // Días de actividad que se guardan para las estadísticas del panel.
 const STATS_DAYS = 60;
 const MAX_SUSPECTS_PER_DAY = 60;
+// Horas que se guardan de la gente conectada al servidor (31 días).
+const ONLINE_HOURS = 31 * 24;
 
 const DEFAULT_MODPACKS = {
   normal: { name: 'NOVA 2', description: 'El modpack del servidor. Para todo el mundo.' },
@@ -93,6 +95,10 @@ function normalize(data) {
   data.stats.days = data.stats.days && typeof data.stats.days === 'object' ? data.stats.days : {};
   // Cierres del juego por error cada día: { 'AAAA-MM-DD': { total, mods: { nombre: veces } } }.
   data.stats.crashes = data.stats.crashes && typeof data.stats.crashes === 'object' ? data.stats.crashes : {};
+  // Gente conectada al servidor de Minecraft: el máximo visto en cada hora
+  // (en UTC): { 'AAAA-MM-DDTHH': jugadores }. Y la última comprobación.
+  data.stats.online = data.stats.online && typeof data.stats.online === 'object' ? data.stats.online : {};
+  data.stats.onlineLast = data.stats.onlineLast && data.stats.onlineLast.at ? data.stats.onlineLast : null;
   data.news = data.news && typeof data.news.text === 'string' ? data.news : { text: '', updatedAt: null };
   data.event = data.event && data.event.name && data.event.start ? data.event : null;
   data.discordUrl = typeof data.discordUrl === 'string' ? data.discordUrl : '';
@@ -681,6 +687,19 @@ function createStore(dataDir, { historyGroupMs = HISTORY_GROUP_MS } = {}) {
       save();
     },
 
+    // Apunta cuánta gente hay en el servidor de Minecraft (lo mira el backend
+    // cada pocos minutos). players: número, o null si el servidor no respondía.
+    recordOnline(players, now = Date.now()) {
+      const stamp = new Date(now).toISOString();
+      data.stats.onlineLast = { at: stamp, players: Number.isFinite(players) ? players : null };
+      if (Number.isFinite(players)) {
+        const hour = stamp.slice(0, 13);
+        data.stats.online[hour] = Math.max(players, data.stats.online[hour] || 0);
+        for (const key of Object.keys(data.stats.online).sort().slice(0, -ONLINE_HOURS)) delete data.stats.online[key];
+      }
+      saveLater();
+    },
+
     // Resumen para el panel: actividad y cierres por error cada día, versiones
     // del launcher en uso y qué mods opcionales desactiva más la gente.
     stats() {
@@ -726,6 +745,13 @@ function createStore(dataDir, { historyGroupMs = HISTORY_GROUP_MS } = {}) {
           .map(([version, players]) => ({ version, players }))
           .sort((a, b) => b.players - a.players),
         optional,
+        // Máximo de conectados de cada hora de los últimos 30 días; el panel
+        // lo agrupa por días y por horas en la zona horaria de quien lo mira.
+        online: Object.entries(data.stats.online)
+          .filter(([hour]) => new Date(`${hour}:00:00Z`).getTime() >= Date.now() - 30 * 86400000)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([hour, players]) => ({ at: `${hour}:00:00.000Z`, players })),
+        onlineLast: data.stats.onlineLast,
       };
     },
 

@@ -17,6 +17,8 @@ const UUID_PLAYER = 'b'.repeat(32);
 let server;
 let base;
 let dataDir;
+// Gente «conectada» al servidor de Minecraft de mentira (null: no responde).
+let onlineNow = 0;
 
 function startApp(dir, extra = {}) {
   const app = createApp({
@@ -47,12 +49,18 @@ function startApp(dir, extra = {}) {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
     // Al cerrar, se escribe lo pendiente antes de que se borre la carpeta.
     s.flushData = app.flushData;
+    s.sampleOnline = app.sampleOnline;
   });
 }
 
 before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), '.nova-server-'));
-  server = await startApp(dataDir);
+  server = await startApp(dataDir, {
+    countOnline: async () => {
+      if (onlineNow === null) throw new Error('apagado');
+      return onlineNow;
+    },
+  });
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
@@ -790,6 +798,28 @@ test('estadísticas: cierres por error por día y mods señalados', async () => 
     { name: 'JourneyMap', crashes: 1 },
   ]);
   assert.equal(stats.suspects[2].name.length, 60);
+});
+
+test('estadísticas: gente conectada en el servidor, el máximo de cada hora', async () => {
+  const { owner } = await login();
+  onlineNow = 3;
+  await server.sampleOnline();
+  onlineNow = 7;
+  await server.sampleOnline();
+  onlineNow = 2;
+  await server.sampleOnline();
+  let { stats } = (await api('/api/panel/state', { token: owner })).data;
+  const hour = `${new Date().toISOString().slice(0, 13)}:00:00.000Z`;
+  assert.deepEqual(stats.online.at(-1), { at: hour, players: 7 });
+  assert.equal(stats.onlineLast.players, 2);
+
+  // Servidor apagado: se apunta que no respondía, sin tocar el máximo.
+  onlineNow = null;
+  await server.sampleOnline();
+  ({ stats } = (await api('/api/panel/state', { token: owner })).data);
+  assert.equal(stats.onlineLast.players, null);
+  assert.equal(stats.online.at(-1).players, 7);
+  onlineNow = 0;
 });
 
 test('CurseForge: sin clave no hay búsqueda; con clave se devuelve lo justo', async () => {

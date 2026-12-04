@@ -578,7 +578,8 @@ input::placeholder {
   font-size: 9px;
   color: var(--text-dim);
 }
-.hero-state[data-status='ready'] {
+.hero-state[data-status='ready'],
+.hero-state[data-status='downloaded'] {
   color: var(--emerald);
 }
 .hero-notes {

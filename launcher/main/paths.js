@@ -7,6 +7,7 @@ const { t } = require('../i18n');
 //                comparten entre los dos modpacks: son la misma versión)
 //   instances/   una carpeta de juego por modpack (mods, mundos, opciones...)
 //   runtime/     el Java que descarga el launcher si hace falta
+//   cache/       actualizaciones del modpack bajadas antes de pulsar Jugar
 const DATA_ROOT = path.join(app.getPath('appData'), '.novalauncher');
 const GAME_ROOT = path.join(DATA_ROOT, 'game');
 const RUNTIME_DIR = path.join(DATA_ROOT, 'runtime');
@@ -16,4 +17,9 @@ function instanceDir(modpackId) {
   return path.join(DATA_ROOT, 'instances', modpackId);
 }
 
-module.exports = { DATA_ROOT, GAME_ROOT, RUNTIME_DIR, instanceDir };
+// Actualizaciones del modpack bajadas por adelantado (ver main/prefetch.js).
+function cacheDir(modpackId) {
+  return path.join(DATA_ROOT, 'cache', path.basename(instanceDir(modpackId)));
+}
+
+module.exports = { DATA_ROOT, GAME_ROOT, RUNTIME_DIR, instanceDir, cacheDir };

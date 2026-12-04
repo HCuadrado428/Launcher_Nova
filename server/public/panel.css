@@ -929,6 +929,12 @@ input::placeholder {
 .stats-crashes .stats-day span {
   background: #e06c5a;
 }
+.stats-online .stats-day span {
+  background: var(--glitch-cyan);
+}
+.stats-hours {
+  height: 110px;
+}
 
 /* ---------- Mantenimiento y espacio ---------- */
 

@@ -427,7 +427,8 @@ function renderPlayButton() {
     button.textContent = t('play.preparing');
     button.disabled = true;
   } else {
-    button.textContent = t(modpack && modpack.status === 'ready' ? 'play.play' : 'play.install');
+    const ready = modpack && (modpack.status === 'ready' || modpack.status === 'downloaded');
+    button.textContent = t(ready ? 'play.play' : 'play.install');
     // Mientras se prepara el otro modpack, este espera su turno.
     button.disabled = !modpack || phase === 'waiting' || playBlocked();
   }
@@ -541,6 +542,14 @@ bridge.onGameLog(addLog);
 
 // Al actualizar el modpack se cuenta qué ha cambiado: un aviso con el resumen
 // y la lista en la consola.
+// La descarga previa ha terminado: el modpack sale como listo para jugar.
+bridge.onModpackPrefetched(({ id, versionHash }) => {
+  const modpack = modpacks.find((m) => m.id === id);
+  if (!modpack || modpack.status !== 'update' || modpack.versionHash !== versionHash) return;
+  modpack.status = 'downloaded';
+  renderModpacks();
+});
+
 bridge.onModpackSynced(({ id, changes }) => {
   if (!changes) return;
   const { added, updated, removed } = changes;

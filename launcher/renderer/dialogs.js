@@ -245,6 +245,7 @@ function openSettings() {
   $('themeSelect').value = s.theme;
   $('calmCheck').checked = s.calm;
   $('eventAlertsCheck').checked = s.eventAlerts;
+  $('prefetchCheck').checked = s.prefetch;
   syncMemoryControls(s.memoryGb);
   $('joinServerCheck').checked = s.joinServer;
   $('javaPath').value = s.javaPath;
@@ -312,6 +313,7 @@ $('settingsForm').addEventListener('submit', async (e) => {
       theme: $('themeSelect').value,
       calm: $('calmCheck').checked,
       eventAlerts: $('eventAlertsCheck').checked,
+      prefetch: $('prefetchCheck').checked,
       joinServer: $('joinServerCheck').checked,
       javaPath: $('javaPath').value,
       language: $('languageSelect').value,
