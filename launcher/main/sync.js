@@ -280,6 +280,7 @@ async function syncMods({ instanceDir, manifest, download, disabled = [], onProg
 
 module.exports = {
   syncMods,
+  sha1File,
   planSync,
   planFiles,
   loadMeta,

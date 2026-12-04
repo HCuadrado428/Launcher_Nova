@@ -6,6 +6,7 @@ const {
   fetchMinecraftProfile,
   lookupMojangProfile,
 } = require('./external');
+const { pingMinecraft } = require('./mcping');
 
 // Arranque del backend. Toda la configuración viene de variables de entorno
 // (ver README.md): en Railway se ponen en la pestaña "Variables".
@@ -17,6 +18,10 @@ const ownerEmail = process.env.OWNER_EMAIL || 'noovaasmp@gmail.com';
 const jwtSecret = process.env.JWT_SECRET || '';
 // Opcional: clave de la API de CurseForge, para que el launcher pueda buscar mods allí.
 const curseforgeKey = (process.env.CURSEFORGE_API_KEY || '').trim();
+// Servidor de Minecraft del que se apunta cuánta gente hay conectada (estadísticas
+// del panel). Vacío para no mirarlo.
+const minecraftServer = (process.env.MINECRAFT_SERVER ?? 'xray.dathost.net:17487').trim();
+const ONLINE_SAMPLE_MS = 5 * 60 * 1000;
 
 if (jwtSecret.length < 32) {
   console.error('Falta JWT_SECRET (mínimo 32 caracteres). Genera uno con: openssl rand -hex 32');
@@ -42,11 +47,17 @@ const app = createApp({
   fetchMinecraftProfile,
   lookupMojangProfile,
   curseforge: curseforgeKey ? createCurseforgeClient(curseforgeKey) : null,
+  countOnline: minecraftServer ? async () => (await pingMinecraft(minecraftServer)).online : null,
 });
 
 const server = app.listen(port, () => {
   console.log(`Nova Launcher backend en el puerto ${port} · datos en ${dataDir} · dueño: ${ownerEmail}`);
 });
+
+if (minecraftServer) {
+  app.sampleOnline();
+  setInterval(app.sampleOnline, ONLINE_SAMPLE_MS).unref();
+}
 
 // Railway avisa con SIGTERM antes de parar el servidor (al desplegar): se
 // escribe lo que quedara pendiente y se cierra sin cortar a nadie a medias.

@@ -26,6 +26,7 @@ server/     Backend + panel web. Se despliega en Railway.
   - «Copiar los del normal» deja el modpack de admins igual que el normal, para subir encima solo los mods extra;
   - escribes las **notas de la versión** de cada modpack (qué ha cambiado), que el launcher enseña junto al modpack;
   - escribes las **novedades** y el **próximo evento** (con cuenta atrás) que ven todos al abrir el launcher;
+  - ves las **estadísticas**: jugadores que abren el launcher cada día, cierres por error, versiones del launcher, opcionales desactivados y la **gente conectada en el servidor de Minecraft** (pico de cada día y horas con más gente; el backend lo mira cada 5 minutos);
   - ves la **lista de jugadores** que han abierto el launcher (nick, última vez, versión), haces admin a quien quieras con un botón y **suspendes** el acceso al launcher por un tiempo o sin fecha de fin;
   - escribes **frases del servidor**, que el launcher enseña al azar junto al título;
   - descargas una **copia de seguridad** (un `.zip` con los mods y todos los datos) y la restauras si hace falta;
@@ -52,6 +53,7 @@ server/     Backend + panel web. Se despliega en Railway.
 | `JWT_SECRET` | Una cadena aleatoria larga (`openssl rand -hex 32`). |
 | `GOOGLE_CLIENT_ID` | El ID de cliente del paso siguiente. |
 | `OWNER_EMAIL` | Opcional. Por defecto `noovaasmp@gmail.com`. |
+| `MINECRAFT_SERVER` | Opcional. Servidor de Minecraft del que se apunta la gente conectada para las estadísticas (por defecto `xray.dathost.net:17487`). Vacío para no mirarlo. |
 | `CURSEFORGE_API_KEY` | Opcional. Clave de la API de CurseForge (se pide en [console.curseforge.com](https://console.curseforge.com/)). Con ella, el launcher deja buscar mods también en CurseForge; sin ella, solo en Modrinth. |
 
 ### 2. Inicio de sesión con Google para el panel
@@ -81,6 +83,7 @@ También se puede compilar a mano en Windows con `npm run dist` (el instalador q
 - **Entrar directo al servidor:** desactivado por defecto; se activa en Ajustes y solo afecta al modpack normal.
 - **Secciones del launcher:** Inicio (jugar, novedades, evento, quién está conectado, tiempo jugado, notas de la versión), Mods (opcionales, propios y un buscador de mods de cliente de [Modrinth](https://modrinth.com) que instala también lo que cada mod necesita) y Capturas (las de F2, con «Copiar» para pegarlas en Discord).
 - **Mods propios al día:** en Mods, los instalados desde Modrinth o CurseForge muestran «Actualizar» si hay una versión nueva, y un aviso si ya no tienen versión para el modpack (por ejemplo después de cambiar de versión de Minecraft).
+- **Actualizaciones bajadas de antemano:** con el launcher abierto, cada 15 minutos mira si el modpack elegido ha cambiado y baja la actualización a `%APPDATA%\.novalauncher\cache` sin tocar la carpeta del juego. El modpack sale como «Actualización descargada» y al pulsar Jugar se entra enseguida. No baja nada con un juego abierto ni en la primera instalación, y se desactiva en Ajustes.
 - **Al actualizar el modpack** el launcher avisa de cuántos mods son nuevos, cuántos se han actualizado y cuántos se han quitado, y deja la lista en la consola. Un mod que no mide lo que debe (descarga cortada) se vuelve a bajar solo.
 - **Cerrar con el juego abierto:** la ventana se esconde en la bandeja hasta que se cierra el juego, para seguir contando el tiempo jugado y avisar si se cierra por un error.
 - **Traer cosas de otro launcher:** un asistente (enlace en Inicio y botón en Ajustes) encuentra las instalaciones del launcher oficial, Modrinth, CurseForge, Prism, ATLauncher y GDLauncher, o una carpeta elegida a mano, y copia lo que se marque: controles y ajustes, mapas y puntos marcados, modelos de jugador (`player_models`), paquetes de recursos, shaders, capturas y mundos. No trae mods ni su configuración.

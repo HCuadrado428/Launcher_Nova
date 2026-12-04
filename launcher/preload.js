@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('nova', {
   onGameLog: on('game-log'),
   onGameStarted: on('game-started'),
   onModpackSynced: on('modpack-synced'),
+  onModpackPrefetched: on('modpack-prefetched'),
   onGameClosed: on('game-closed'),
   onUpdateReady: on('update-ready'),
 });

@@ -92,6 +92,8 @@ function createApp(options) {
     rateLimitMax = 30,
     // Búsqueda de mods en CurseForge: función (ruta, parámetros) => JSON, o null si no hay clave.
     curseforge = null,
+    // Cuánta gente hay en el servidor de Minecraft: función async => número, o null si no se mira.
+    countOnline = null,
   } = options;
   if (!jwtSecret || jwtSecret.length < 32) throw new Error('JWT_SECRET debe tener al menos 32 caracteres.');
   const owner = String(ownerEmail || '').trim().toLowerCase();
@@ -987,6 +989,19 @@ function createApp(options) {
       err instanceof HttpError ? err.message : status < 500 ? 'Petición no válida.' : 'Error interno del servidor.';
     res.status(status).json({ error: message, ...(err instanceof HttpError && err.extra ? err.extra : {}) });
   });
+
+  // Mira cuánta gente hay en el servidor de Minecraft y lo apunta para las
+  // estadísticas. Lo llama index.js cada pocos minutos.
+  app.sampleOnline = async () => {
+    if (!countOnline) return;
+    let players = null;
+    try {
+      players = await countOnline();
+    } catch {
+      // Servidor apagado o sin conexión: queda como «no respondía».
+    }
+    store.recordOnline(Number.isFinite(players) ? players : null);
+  };
 
   // Escribe a disco lo pendiente; lo llama index.js antes de apagar.
   app.flushData = () => store.flush();

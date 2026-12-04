@@ -17,10 +17,11 @@ const { Auth } = require('msmc');
 const { backendUrl, microsoftTokens, refreshMicrosoft, backendLogin, withSession } = require('./main/session');
 
 const { loadConfig, saveConfig } = require('./main/config');
-const { GAME_ROOT, RUNTIME_DIR, instanceDir } = require('./main/paths');
+const { GAME_ROOT, RUNTIME_DIR, instanceDir, cacheDir } = require('./main/paths');
 const { SERVER_ADDRESS, WEB_URL } = require('./main/constants');
 const api = require('./main/api');
 const { syncMods, loadMeta, saveMeta, safeModFilename, modKey, META_FILE } = require('./main/sync');
+const { prefetchUpdate, takeFromCache, clearCache } = require('./main/prefetch');
 const { ensureForge, installVanilla, installLibraries } = require('./main/forge');
 const { ensureFabric } = require('./main/fabric');
 const { ensureJava } = require('./main/java');
@@ -59,6 +60,8 @@ const seatDirName = (pack) => `${pack}-2`;
 // ¿Hay algún juego usando la carpeta de ese modpack?
 const packInUse = (id) => games.has(id) || games.has(seatId(id));
 let busy = false; // hay una preparación/lanzamiento en marcha (de una en una)
+// Modpack -> versión del modpack que ya está bajada en la caché (descarga previa).
+const prefetched = new Map();
 // Invitación al Discord que da el backend (se comprueba antes de abrirla).
 const DISCORD_URL_RE = /^https:\/\/(discord\.gg|discord\.com\/invite)\/[\w-]{2,40}$/;
 let discordUrl = '';
@@ -97,6 +100,8 @@ function settings() {
     calm: cfg.calm === true,
     // Avisar del próximo evento con una notificación del sistema.
     eventAlerts: cfg.eventAlerts !== false,
+    // Bajar las actualizaciones del modpack antes de pulsar Jugar.
+    prefetch: cfg.prefetch !== false,
     backendUrl: backendUrl(),
     backendConfigured: !backendUrl().includes('CAMBIA-ESTO'),
   };
@@ -323,6 +328,8 @@ ipcMain.handle('get-modpacks', async () => {
       let status = 'update';
       if (!meta.versionHash && meta.mods.length === 0) status = 'not-installed';
       else if (meta.versionHash === modpack.versionHash) status = 'ready';
+      // La actualización ya está bajada (descarga previa): al pulsar Jugar entra enseguida.
+      else if (prefetched.get(modpack.id) === modpack.versionHash) status = 'downloaded';
       return { ...modpack, status };
     }),
   };
@@ -370,6 +377,8 @@ function disabledMods(modpackId) {
 // Hace que el modpack figure como pendiente de sincronizar, para que la
 // interfaz avise de que el cambio se aplica al pulsar Jugar.
 function markPendingSync(modpackId) {
+  // Lo bajado antes puede no bastar (p. ej. ha activado un opcional).
+  prefetched.delete(modpackId);
   const dir = instanceDir(modpackId);
   const meta = loadMeta(dir);
   if (meta.versionHash) saveMeta(dir, { ...meta, versionHash: null });
@@ -680,8 +689,11 @@ async function play(modpackId) {
     instanceDir: dir,
     manifest,
     disabled: disabledMods(modpackId),
-    download: (mod, dest) =>
-      withSession((token) => api.downloadMod(backendUrl(), token, modpackId, mod.sha1, dest)),
+    // Lo que ya bajó la descarga previa se coge de la caché.
+    download: async (mod, dest) => {
+      if (takeFromCache(cacheDir(modpackId), mod.sha1, dest)) return;
+      await withSession((token) => api.downloadMod(backendUrl(), token, modpackId, mod.sha1, dest));
+    },
     onProgress: ({ doneFiles, totalFiles, doneBytes, totalBytes }) => {
       if (totalFiles === 0) return;
       progress(
@@ -692,6 +704,12 @@ async function play(modpackId) {
     },
   });
   send('modpack-synced', { id: modpackId, ...result });
+  prefetched.delete(modpackId);
+  try {
+    clearCache(cacheDir(modpackId));
+  } catch {
+    // Si no se puede borrar ahora, la próxima descarga previa la limpia.
+  }
 
   progress(5, t('prog.msLogin'));
   // En el modpack de admins se puede entrar como uno de los personajes del
@@ -908,6 +926,7 @@ ipcMain.handle('save-settings', (event, partial = {}) => {
   if (partial.theme !== undefined) next.theme = THEMES.includes(partial.theme) ? partial.theme : THEMES[0];
   if (partial.calm !== undefined) next.calm = Boolean(partial.calm);
   if (partial.eventAlerts !== undefined) next.eventAlerts = Boolean(partial.eventAlerts);
+  if (partial.prefetch !== undefined) next.prefetch = Boolean(partial.prefetch);
   if (partial.textSize !== undefined) next.textSize = TEXT_SCALES[Number(partial.textSize)] ? Number(partial.textSize) : 1;
   if (partial.javaPath !== undefined) next.javaPath = String(partial.javaPath).trim();
   if (partial.joinServer !== undefined) next.joinServer = Boolean(partial.joinServer);
@@ -1116,6 +1135,54 @@ async function refreshEvent() {
   }
 }
 
+// ---------- Descarga previa de las actualizaciones ----------
+
+// Con el launcher abierto, cada cierto tiempo se mira si el modpack elegido
+// ha cambiado y se baja la actualización a una caché aparte (main/prefetch.js).
+// Al pulsar Jugar ya está todo y se entra al momento.
+const PREFETCH_FIRST_MS = 60_000;
+const PREFETCH_EVERY_MS = 15 * 60_000;
+let prefetching = false;
+
+async function prefetchSelected() {
+  if (prefetching || busy || games.size > 0 || !settings().prefetch) return;
+  if (!loadConfig().account || backendUrl().includes('CAMBIA-ESTO')) return;
+  const id = String(loadConfig().selectedModpack || 'normal');
+  let dir;
+  try {
+    dir = instanceDir(id);
+  } catch {
+    return;
+  }
+  const meta = loadMeta(dir);
+  // Sin instalar no se baja nada solo: la primera instalación la pide el jugador.
+  if (!meta.versionHash && meta.mods.length === 0) return;
+  prefetching = true;
+  try {
+    const manifest = await withSession((token) => api.getManifest(backendUrl(), token, id));
+    if (manifest.maintenance || !manifest.versionHash) return;
+    if (manifest.versionHash === meta.versionHash || prefetched.get(id) === manifest.versionHash) return;
+    const result = await prefetchUpdate({
+      instanceDir: dir,
+      cacheDir: cacheDir(id),
+      manifest,
+      disabled: disabledMods(id),
+      download: (item, dest) => withSession((token) => api.downloadMod(backendUrl(), token, id, item.sha1, dest)),
+      // Si el jugador pulsa Jugar o abre el juego, se para (lo bajado sirve igual).
+      shouldStop: () => busy || games.size > 0,
+    });
+    if (result.complete) {
+      prefetched.set(id, manifest.versionHash);
+      send('modpack-prefetched', { id, versionHash: manifest.versionHash });
+    }
+  } catch (err) {
+    // Sin conexión o el servidor no responde: se reintenta en la próxima vuelta.
+    console.error('[AVISO] Descarga previa del modpack:', err.message);
+  } finally {
+    prefetching = false;
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: BASE_WIDTH,
@@ -1230,6 +1297,8 @@ if (!app.requestSingleInstanceLock()) {
     setupAutoUpdates();
     setInterval(checkEventAlert, 30_000);
     setInterval(refreshEvent, 10 * 60_000);
+    setTimeout(prefetchSelected, PREFETCH_FIRST_MS);
+    setInterval(prefetchSelected, PREFETCH_EVERY_MS);
   });
   app.on('window-all-closed', () => app.quit());
 }
